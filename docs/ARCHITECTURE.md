@@ -1,8 +1,30 @@
 # Shiva Computers — Technical Architecture
 
-**Checkpoint SC-WEB-R02 (25 November 2026).** SC-MASTER-001 P01–P05 is implemented and integrated in `develop` (PR #12, merge commit `4745e8041def8bb130c642e94b6704d5d1472fd1`). The redesign is **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production are unchanged. Text marked *baseline* describes `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` before the redesign and is kept as history; the implemented state and its evidence are in [`docs/WEBSITE_ACCEPTANCE.md`](WEBSITE_ACCEPTANCE.md).
+**Checkpoint SC-WEB-RELEASE-001 (28 November 2026).** Bounded local security remediation, contact-flow reliability hardening (`F01`–`F05`), release safety planning (`F06`–`F07`), and `SC-STD-001` adoption completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`). The redesign and `SC-WEB-RELEASE-001` candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production remain unchanged. Historical *SC-WEB-R02* and *baseline* sections below are preserved as provenance; current readiness and evidence are in [`docs/RELEASE-READINESS.md`](RELEASE-READINESS.md), [`docs/STRATO-DEPLOYMENT-SAFETY.md`](STRATO-DEPLOYMENT-SAFETY.md), [`docs/CONTENT-APPROVAL.md`](CONTENT-APPROVAL.md), and [`docs/WEBSITE_ACCEPTANCE.md`](WEBSITE_ACCEPTANCE.md).
 
-## Current baseline and MVC layers
+## Mandatory engineering standard (`SC-STD-001`)
+
+All new and modified code in this repository MUST follow `SC-STD-001` (also persisted in [`AGENTS.md`](../AGENTS.md)):
+
+- **Callable body length:** Prefer `<= 12` physical body lines; absolute maximum `15` physical body lines, excluding blank lines, comment-only lines, and outer signature/braces, while counting nested statements, inner braces, and multiline expressions. Applies to methods, functions, tests, closures, and anonymous functions.
+- **No shortcuts:** Never compress statements onto one line, obscure complexity in chains, or introduce meaningless wrapper methods. Extract cohesive private methods or services, prefer guard clauses, shallow nesting (`<= 2` levels), `<= 4` parameters where practical, strict types, and named constants.
+- **Conventions & naming:** PHP PSR-4/PSR-12, `PascalCase` classes, `camelCase` methods/parameters/properties, `UPPER_SNAKE_CASE` class constants, and `I`-prefixed interfaces (`IMailer`, `IRateLimiter`, etc.); apply equivalent language conventions in C#, Java, and TypeScript repositories. Use domain-intent names (`validateContactMessage`, `isSubmissionAllowed`); reject vague names (`doStuff`, `temp`, `res`, generic `Manager`/`Helper`).
+- **Boundaries & verification:** Do not refactor protected paths arbitrarily; inventory legacy length debt separately. Verify changed/new code with parser-aware AST inspection (`nikic/php-parser` from existing dev dependencies; zero new dependencies added).
+
+## Contact reliability & security architecture (`SC-WEB-RELEASE-001` R04)
+
+`POST /{language}/contact` enforces explicit, fail-closed contracts across the MVC layers without adding dependencies or mutating protected framework/middleware files:
+
+- **`Storage::secret()` (`src/Framework/Storage.php`):** Uses locked atomic creation (`LOCK_EX`), `0600` file permissions, and strict 64-hex validation for `storage/app.key`; fails closed (`RuntimeException`) on open/lock/read/write/malformed-key errors.
+- **`FormToken` (`src/Framework/FormToken.php`):** Stateless HMAC-SHA256 signed timestamp anti-spam token (**not** session-bound CSRF; see threat model in [`docs/RELEASE-READINESS.md`](RELEASE-READINESS.md)). Guards empty secret and invalid age bounds, rejects future timestamps (`$age < 0`) and non-64-hex signatures as `INVALID`, and enforces exact 3 s–2 h boundaries.
+- **`IRateLimiter` / `FileRateLimiter` (`src/Services/FileRateLimiter.php`):** Returns explicit constants (`ALLOWED`, `LIMITED`, `UNAVAILABLE`). Checks directory/file open, exclusive `flock`, 1 MiB size ceiling, JSON/schema integrity, rewind, truncate, full-byte `fwrite`, `fflush`, and `0600` permissions; stores keyed HMAC-SHA256 visitor hashes only; fails closed (`UNAVAILABLE`) with sanitized failure logging on any I/O or corruption fault. Supports deterministic clock/I/O/logger hooks for fault-injection testing.
+- **`IMailer` / `FileMailer` / `NativeMailer` (`src/Services/`):** Returns explicit outcomes (`ACCEPTED_BY_TRANSPORT`, `STORED_FALLBACK`, `UNCERTAIN`, `FAILED`). `FileMailer` writes atomically via sibling temp file, exact byte verification, `fflush`, `0600` chmod, and `rename` (with temp cleanup on error) and distinguishes primary dev transport (`ACCEPTED_BY_TRANSPORT`) from fallback (`STORED_FALLBACK`). `NativeMailer` executes fallback *before* logging, verifies actual fallback status, catches transport `\Throwable` as `UNCERTAIN` without duplicate fallback, and omits PII/message body from logs.
+- **`ContactFormService` & `ContactController`:** Separates deliberate bot `HONEYPOT` handling from genuine errors; maps `INVALID_TOKEN`, `TOO_FAST`, `EXPIRED`, and field/header-injection errors to HTTP `422` (preserving visitor input); maps `TOO_MANY` to HTTP `429`; maps `UNAVAILABLE`, `UNCERTAIN`, and `FAILED` to HTTP `503`; uses PRG redirect `?sent=1` for transport acceptance and `?stored=1` for truthful stored-fallback warning banner (`.form-alert--warning`, `site.css?v=9`).
+- **Content approval contract (`config/app.php`, `F05`):** Preserves `'content_approved'` defaulting to `true` (overridable via `CONTENT_APPROVED=false`) for SEO compatibility and adds `'redesign_content_approval'` (`status => 'pending_owner_approval'`, `approved_commit => null`, `register => 'docs/CONTENT-APPROVAL.md'`).
+
+---
+
+## Historical baseline and MVC layers (pre-redesign provenance)
 
 Reference: `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8`; `main` `9e18f6ac194a3e43205b2c243c821d5430cdfba0`; both tree `03a9286ccf9ca4937adfec2bd7005f9768fe33c6` (116 tracked blobs), refreshed 25 November 2026. Repository: https://github.com/ShivaComputers-nl/shivacomputers-web (ID 1444462366).
 

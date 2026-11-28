@@ -1,19 +1,22 @@
 # Shiva Computers Website
 
-A bilingual PHP 8.2+ website for ShivaComputers.nl, built with layered MVC, Composer, FastRoute and file-backed repositories. **Checkpoint SC-WEB-R02 (25 November 2026).** SC-MASTER-001 P01–P05 is implemented and integrated in `develop` (PR #12, merge commit `4745e8041def8bb130c642e94b6704d5d1472fd1`). The redesign is **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production are unchanged. Text marked *baseline* describes `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` before the redesign and is kept as history; the implemented state and its evidence are in [`docs/WEBSITE_ACCEPTANCE.md`](docs/WEBSITE_ACCEPTANCE.md).
+A bilingual PHP 8.2+ website for ShivaComputers.nl, built with layered MVC, Composer, FastRoute and file-backed repositories. **Checkpoint SC-WEB-RELEASE-001 (28 November 2026).** Bounded local security/reliability hardening (`F01`–`F05`), deployment safety planning (`F06`–`F07`), five-repository read-only coordination, and `SC-STD-001` compliance were completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`). The redesign and `SC-WEB-RELEASE-001` candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production remain unchanged; independent ChatGPT acceptance and explicit owner release grants remain pending. Historical *baseline* and *SC-WEB-R02* notes are kept as provenance.
 
 ## Business direction
 
-Approved target: two equal divisions, Software Design & Development (blue) and Computer Repair & Support (green). Support includes Shiva Assist, Shiva Recovery (including existing Shiva Rescue OS) and Shiva Remote. Private Shiva Infrastructure is not public. Separate product release gates. This redesign is implemented in `develop` (see below) but not yet live.
+Approved target: two equal divisions, Software Design & Development (blue) and Computer Repair & Support (green). Support includes Shiva Assist, Shiva Recovery (including existing Shiva Rescue OS) and Shiva Remote. Private Shiva Infrastructure and Shiva DevOps Manager (SDM) are strictly excluded from the public website. Separate product release gates apply. This candidate is local and not yet live.
 
 ## Documentation index
 
 - [Functional specification](SPECIFICATION.md)
-- [Technical architecture](docs/ARCHITECTURE.md)
+- [Technical architecture & SC-STD-001](docs/ARCHITECTURE.md)
 - [Business architecture](docs/BUSINESS_ARCHITECTURE.md)
 - [Website sitemap](docs/WEBSITE_SITEMAP.md)
+- [Release readiness & R03 audit](docs/RELEASE-READINESS.md)
+- [STRATO deployment safety & rollback plan](docs/STRATO-DEPLOYMENT-SAFETY.md)
+- [Bilingual content & legal approval register](docs/CONTENT-APPROVAL.md)
 - [Shared navigation](shiva-nav/README.md)
-- [Agent rules](AGENTS.md)
+- [Agent rules & SC-STD-001](AGENTS.md)
 - [Continuation checkpoint](HANDOFF.md)
 - [Acceptance record](docs/WEBSITE_ACCEPTANCE.md)
 
@@ -45,7 +48,7 @@ Without Docker, run `composer install` (committed lock only) and `vendor/bin/php
 
 ## Contact form
 
-`POST /{language}/contact` uses ContactController and ContactFormService. The form is implemented in source; production delivery is unverified. Spam protection: hidden trap, signed token rejecting submissions within 3 seconds or after 2 hours, at most five messages per visitor/hour; IPs stored as keyed hashes. Production default `MAIL_TRANSPORT=mail` uses PHP mail() on STRATO with configured sender `website@shivacomputers.nl` and visitor Reply-To; development `file` writes to storage/unsent/. Mail failure falls back to file storage (not a guarantee of delivery or persistence if storage fails). `storage/` sits outside public/, holds app.key, rate limits and unsent messages; deployment must preserve it. Do not disclose key contents or customer messages.
+`POST /{language}/contact` uses `ContactController` and `ContactFormService` (hardened in `SC-WEB-RELEASE-001`; live STRATO delivery remains unverified until owner release testing). Protections: hidden honeypot field (deliberate bot outcome without delivery), stateless HMAC-SHA256 signed timestamp token (anti-spam, not session-bound CSRF) rejecting tampered/future timestamps, submissions faster than 3 seconds, or tokens older than 2 hours (`HTTP 422`), and a fail-closed, exclusively locked rate limiter allowing at most five messages per visitor/hour (`HTTP 429`; storage/lock/corruption faults fail closed with `HTTP 503`). Visitor IPs are stored only as keyed hashes. Production default `MAIL_TRANSPORT=mail` uses PHP `mail()` on STRATO (`website@shivacomputers.nl` sender, visitor `Reply-To`); development `file` writes atomically to `storage/unsent/`. When `mail()` returns `false`, `NativeMailer` attempts verified atomic fallback persistence (`?stored=1` truthful warning banner) or returns `HTTP 503` if persistence also fails; transport exceptions return `UNCERTAIN` (`HTTP 503`) without duplicate retry. `storage/` sits outside `public/`, holds `app.key`, rate limits and unsent messages, and must be preserved across deployments. Do not disclose key contents or customer messages.
 
 ## Implemented pages, products and menu
 

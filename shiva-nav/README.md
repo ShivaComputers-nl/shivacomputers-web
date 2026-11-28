@@ -1,6 +1,6 @@
 # shiva-nav — Shared Shiva Computers navigation
 
-**SC-MASTER-001 local candidate — P01 documentation (25 November 2026).** Written against the baseline source at `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` and the owner-approved target. "Current" in this document means that baseline; later local packages (P03 → P02 → P04(A) → P05) implement parts of the target and their verified status is recorded in `docs/WEBSITE_ACCEPTANCE.md` (created by P05). Nothing here claims production deployment, current CI or live verification.
+**Checkpoint SC-WEB-RELEASE-001 rev 1.1 (28 November 2026).** Shared navigation 2.0.0 is integrated in `develop` (`shivacomputers-web` only; `main` and production remain on 1.0.0). Read-only five-repository inspection confirmed that `shivacomputers-web` `main` (`9e18f6a`), `shiva-assist-site` `master` (`8e51a76`), and `shiva-rescue-site` `main` (`a7e3142`) carry identical 1.0.0 copies, all of whose links remain compatible under compatibility option A (`/services` stays HTTP 200). Cross-repository rollout of 2.0.0 remains deferred to a separate coordinated grant. Nothing here claims production deployment or live verification.
 
 ## Local candidate 2.0.0 (SC-MASTER-001 P04, main website only)
 

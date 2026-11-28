@@ -6,6 +6,12 @@ namespace App\Services\Interfaces;
 
 interface IRateLimiter
 {
-    /** Records an attempt and returns false when this visitor has made too many recently. */
-    public function attempt(string $visitor): bool;
+    public const ALLOWED = 'allowed';
+    public const LIMITED = 'limited';
+    public const UNAVAILABLE = 'unavailable';
+
+    /**
+     * Records an attempt and returns ALLOWED, LIMITED, or UNAVAILABLE when limiter storage fails.
+     */
+    public function attempt(string $visitor): string;
 }

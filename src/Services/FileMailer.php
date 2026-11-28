@@ -6,31 +6,139 @@ namespace App\Services;
 
 use App\Models\ContactMessage;
 use App\Services\Interfaces\IMailer;
+use Closure;
 
 /**
- * Writes messages to a private folder instead of sending them. Used during local development,
- * and as a safety net when real sending fails.
+ * Persists messages atomically to private storage using verified writes and rename.
+ * Used as the primary local development transport and as a durable fallback when mail() fails.
  */
 final class FileMailer implements IMailer
 {
+    private ?Closure $io = null;
+    private ?Closure $logger = null;
+
     public function __construct(
         private readonly string $directory,
         private readonly MailFormatter $formatter,
+        private readonly bool $isFallback = false,
     ) {
     }
 
-    public function send(ContactMessage $message): bool
+    public function withHooks(?Closure $io = null, ?Closure $logger = null): self
     {
-        if (!is_dir($this->directory) && !mkdir($this->directory, 0700, true) && !is_dir($this->directory)) {
-            return false;
+        $clone = clone $this;
+        $clone->io = $io;
+        $clone->logger = $logger;
+
+        return $clone;
+    }
+
+    public function send(ContactMessage $message): string
+    {
+        if (!$this->ensureDirectory()) {
+            $this->logFailure('directory_unavailable');
+
+            return self::FAILED;
         }
 
-        $file = sprintf('%s/%s-%s.txt', $this->directory, date('Ymd-His'), bin2hex(random_bytes(4)));
+        $target = $this->buildTargetPath();
+        if (!$this->writeAtomically($target, $this->formatPayload($message))) {
+            return self::FAILED;
+        }
+
+        return $this->isFallback ? self::STORED_FALLBACK : self::ACCEPTED_BY_TRANSPORT;
+    }
+
+    private function ensureDirectory(): bool
+    {
+        if (is_dir($this->directory)) {
+            return true;
+        }
+
+        return @mkdir($this->directory, 0700, true) || is_dir($this->directory);
+    }
+
+    private function buildTargetPath(): string
+    {
+        return sprintf('%s/%s-%s.txt', $this->directory, gmdate('Ymd-His'), bin2hex(random_bytes(8)));
+    }
+
+    private function formatPayload(ContactMessage $message): string
+    {
         $headers = '';
         foreach ($this->formatter->headers($message) as $name => $value) {
             $headers .= "{$name}: {$value}\r\n";
         }
 
-        return file_put_contents($file, $headers . 'Subject: ' . $this->formatter->subject($message) . "\r\n\r\n" . $this->formatter->body($message), LOCK_EX) !== false;
+        return $headers . 'Subject: ' . $this->formatter->subject($message) . "\r\n\r\n" . $this->formatter->body($message);
+    }
+
+    private function writeAtomically(string $target, string $payload): bool
+    {
+        $tempFile = sprintf('%s/.tmp-%s', $this->directory, bin2hex(random_bytes(8)));
+        if (!$this->writeVerifiedTempFile($tempFile, $payload)) {
+            @unlink($tempFile);
+
+            return false;
+        }
+        if ($this->runIo('rename', fn (): bool => @rename($tempFile, $target)) !== true) {
+            @unlink($tempFile);
+            $this->logFailure('rename_failed');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function writeVerifiedTempFile(string $tempFile, string $payload): bool
+    {
+        $handle = $this->runIo('open', fn () => @fopen($tempFile, 'xb'));
+        if (!is_resource($handle)) {
+            $this->logFailure('open_failed');
+
+            return false;
+        }
+
+        try {
+            return $this->writeAndFlushHandle($handle, $tempFile, $payload);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /** @param resource $handle */
+    private function writeAndFlushHandle($handle, string $tempFile, string $payload): bool
+    {
+        $written = $this->runIo('write', fn () => fwrite($handle, $payload));
+        if ($written !== strlen($payload)) {
+            $this->logFailure('write_failed');
+
+            return false;
+        }
+        if ($this->runIo('flush', fn (): bool => fflush($handle)) !== true) {
+            $this->logFailure('flush_failed');
+
+            return false;
+        }
+        @chmod($tempFile, 0600);
+
+        return true;
+    }
+
+    private function runIo(string $operation, Closure $default): mixed
+    {
+        return $this->io !== null ? ($this->io)($operation, $default) : $default();
+    }
+
+    private function logFailure(string $reason): void
+    {
+        $entry = 'Contact form file storage failed: ' . $reason;
+        if ($this->logger !== null) {
+            ($this->logger)($entry);
+
+            return;
+        }
+        error_log($entry);
     }
 }

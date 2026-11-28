@@ -1,6 +1,21 @@
-# Shiva Computers website — SC-MASTER-001 acceptance record
+# Shiva Computers website — Acceptance record
 
-## 0. Integration and release-preparation status (SC-WEB-R02, 25 November 2026)
+## 0A. SC-WEB-RELEASE-001 Candidate Verification (28 November 2026 — Local Candidate, Pending Independent Review)
+
+**Not deployed; local candidate only.** Built in an isolated detached worktree atop `develop` `ff90aafe4af6da1db46dcf95e00f4b4504f2df34` (tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`). Production `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and STRATO hosting are unchanged; no GitHub writes, pushes, PRs, merges, or CI triggers were performed.
+
+- **Scope integrity (`SC-AC29`, `SC-REL-EV01`):** Strictly within `SCOPE.json` (`<= 33` modify-only, `6` create-only, `100/100` protected baseline files byte-identical, `0` deletions/renames/mode changes, `composer.lock` unchanged).
+- **Fresh PHPUnit suite (`SC-AC28`, `SC-REL-EV02`):** PHP `8.5.1`, locked `phpunit/phpunit 11.5.57`, isolated `STORAGE_PATH`, `MAIL_TRANSPORT=file`: **234 tests, 1,636 assertions, 0 failures, 0 errors, 0 skipped**.
+  - **Explicit test expectation updates (stronger security semantics, never weakened):** In `ContactFormTest`, `ContactFormServiceTest`, and `FormTokenTest`, obsolete assertions that expected invalid/too-fast tokens to return `302 ?sent=1` (apparent success, `F03`) were replaced with explicit assertions requiring `HTTP 422` (`INVALID_TOKEN` / `TOO_FAST`) with zero mail delivery and preserved visitor input; fallback persistence tests now assert truthful `302 ?stored=1` warning behavior (`F04`). Three new suites were added (`FileRateLimiterTest`, `MailPersistenceTest`, `ContactReliabilityTest`) including deterministic open/lock/read/corrupt/write/flush fault injection and 8-process parallel PHP concurrency testing.
+- **`SC-STD-001` AST audit (`nikic/php-parser v5.9.0`):** `171` changed/new callables audited: **`0` violations > 15 body lines**, **`0` naming findings**, `3` callables in the 13–14 line advisory band (within the 15-line maximum). Legacy unchanged callables > 15 lines (`14`) are tracked separately without mutating protected files.
+- **Route & deployment verification (`SC-REL-DP02–05`):** All 32 canonical URLs return HTTP 200 with exact canonical, reciprocal `en`/`nl`/`x-default` hreflang, and security headers; all 12 special/negative routes verified (`/config/app.php` and `/storage/app.key` return 404); synthetic local backup, interrupted-deploy recovery, candidate deploy, and rollback rehearsal passed with 100% SHA-256 parity and untouched `storage/`.
+- **Fresh browser & accessibility checks (`SC-REL-UX01–06`):** Chrome `158.0.8127.37` across all 32 URLs and 9 widths (`320, 375, 768, 899, 900, 1024, 1099, 1100, 1440` px) + 200% zoom (`0` horizontal overflows, `0` WCAG AA contrast failures, `minContrastNormal >= 5.11:1` including `.form-alert--warning`, visible 3px focus outline, native `<details>` toggle without JS, exact desktop/mobile link parity, EN↔NL switch verified) plus Firefox `161.0` headless renders. Non-blocking protected-baseline finding `A01`: `/en/portfolio` and `/nl/portfolio` skip `<h2>` (`<h1>` → `<h3>`).
+- **Explicitly NOT RUN / Open Gates (never marked PASS):** Safari (macOS/iOS), real physical mobile/tablet devices, NVDA, VoiceOver, live STRATO hosting verification (PHP/extensions/docroot/HTTPS/SFTP/mail), GitHub CI on candidate commit, owner bilingual/portfolio-rights/legal sign-off (`docs/CONTENT-APPROVAL.md`), and independent ChatGPT acceptance.
+- **Complete 90-ID acceptance matrix (42 inherited + 48 supplementary):** Delivered in `SC-WEB-RELEASE-001-Evidence.zip` alongside full reports, AST audit, screenshots, and SHA-256 manifest. See also [`docs/RELEASE-READINESS.md`](RELEASE-READINESS.md) and [`docs/STRATO-DEPLOYMENT-SAFETY.md`](STRATO-DEPLOYMENT-SAFETY.md).
+
+---
+
+## 0. Historical integration and release-preparation status (SC-WEB-R02, 25 November 2026)
 
 - Published as PR #12 (`feature/sc-web-two-divisions`, commit `03c0718`) and merged into `develop` as `4745e8041def8bb130c642e94b6704d5d1472fd1`. `main` (`9e18f6a`) and production are unchanged.
 - GitHub CI, workflow "Tests", all `success`: run 45680923313 (push, feature branch, `03c0718`), run 45681007312 (pull request, `03c0718`), run 45681277051 (push, develop, `4745e80`).
