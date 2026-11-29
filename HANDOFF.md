@@ -1,5 +1,19 @@
 # Shiva Computers — Continuation checkpoint
 
+## Current checkpoint (29 November 2026, SC-WEB-DEPLOY-001)
+
+| Item | State |
+|---|---|
+| `develop` | R04 redesign integrated; PR #14 (manual-only deploy, PHP 8.2/8.3/8.5 CI) merged; PR #15 (release folders, shared storage, root `.htaccess` deny) in review |
+| `main` / live | `9e18f6ac194a3e43205b2c243c821d5430cdfba0`, pre-redesign; `Deploy to STRATO` disabled |
+| GitHub protection | `production` environment: required reviewer, no admin bypass, `main` only, `STRATO_SFTP_PASSWORD` environment-scoped (rotated 29 Nov). `Protect main` requires the three `phpunit (PHP x.y)` checks |
+| STRATO (B1) | PowerWeb Advanced; PHP 8.5; deploy user SFTP-only; BackupControl daily; AVV signed 16-06-2026. Sibling domains moved off the webspace root on 29 Nov; the technical host name is covered by the root `.htaccess` in PR #15 and a support request |
+| Release method | [PRODUCTION-RELEASE-RUNBOOK](docs/PRODUCTION-RELEASE-RUNBOOK.md): upload → panel switch → smoke → rollback by switching back |
+
+**Open before launch:** owner content and legal review of the privacy page (G02), manual Safari/device/NVDA/VoiceOver checks (G06), a `develop` → `main` merge, and the first release in an owner-chosen window with the one-time storage move.
+
+*The R04 checkpoint below is history.*
+
 **Checkpoint SC-WEB-RELEASE-001 R04 (29 November 2026).** Authorized final security closeout (`R04-F01` stable non-unlinked lock identity, `R04-F02` dangling/live symlink & unexpected filesystem object validation, `R04-F03` 139-file rehearsal reconciliation) and isolated Linux Docker runtime verification across PHP `8.2.36`, `8.3.37`, and `8.5.13` completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`), superseding R03 candidate `4d92cb045e04fbd7abe95b8bf7232248d86a9060`. Production `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and STRATO remain unchanged. No GitHub writes, pushes, PRs, merges, CI triggers, workflow edits, or STRATO modifications were performed.
 
 ## Current checkpoint (`SC-WEB-RELEASE-001` R04 final security closeout & Linux runtime verification)

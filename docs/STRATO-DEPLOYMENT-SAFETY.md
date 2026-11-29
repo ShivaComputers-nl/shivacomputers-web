@@ -89,7 +89,7 @@ Executed locally in a disposable directory (`sc-web-release-001/rehearsal/`) usi
 Per `Owner-Reference/Deployment-Planning/SCOPE.json` (`status: conditional; not authorized`), deployment workflow hardening is a **separate future assignment** bound to the independently accepted R02 successor:
 - **Modify-only (2):** `.github/workflows/deploy.yml`, `docs/STRATO-DEPLOYMENT-SAFETY.md`
 - **Create-only (3):** `scripts/verify-production-smoke.py`, `scripts/production-smoke-contract.json`, `docs/PRODUCTION-RELEASE-RUNBOOK.md`
-- **Excluded / protected:** `.github/workflows/tests.yml`, all PHP application source/config/storage, sibling repositories, and SDM.
+- **Excluded / protected:** `.github/workflows/tests.yml`, all PHP application source/config/storage, sibling repositories, and internal tooling.
 - Full ready-to-review implementation proposal (`F06` workflow amendment + `F07` 32+22 smoke verifier contract + `DEP-D01..G04` readiness map) is delivered in `SC-WEB-RELEASE-001-Evidence.zip` (`10-SC-WEB-DEPLOY-001-PROPOSAL.md`). **No `deploy.yml` edit or `SC-WEB-DEPLOY-001` implementation was executed.**
 
 ---

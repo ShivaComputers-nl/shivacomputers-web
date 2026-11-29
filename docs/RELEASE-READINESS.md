@@ -1,7 +1,7 @@
 # Shiva Computers Website — Release Readiness & R04 Final Security Closeout Audit
 
 **Assignment:** `SC-WEB-RELEASE-001` revision 1.1 + R02 + R03 + R04 Final Security Closeout & Linux Runtime Verification + Owner Decisions `OD-01`–`OD-07`
-**Status:** Local R04 candidate pending independent ChatGPT acceptance and explicit owner release authorization. **Not deployed.** `main` (`9e18f6ac...`) and STRATO production remain unchanged.
+**Status (29 Nov 2026):** R04 integrated in `develop`; release-folder deploy (PR #15) prepared; first production release pending owner window. **Not deployed.** `main` (`9e18f6ac...`) and STRATO production remain unchanged.
 
 ---
 
@@ -17,7 +17,7 @@
 | Superseded R03 candidate | `4d92cb045e04fbd7abe95b8bf7232248d86a9060` | `68a5c9f3e8804053af7838a2167d870b3941de67` | 139 |
 
 - `develop` and `main` diverged `4 ahead / 11 behind` prior to this assignment; no merge, rebase, branch mutation, push, PR or CI trigger was executed.
-- All work executed inside the original isolated detached worktree; all 100 `SCOPE.json` protected paths remain byte-identical, `composer.lock` is unchanged (28 locked packages), and Shiva DevOps Manager (SDM) is completely separate and unreferenced.
+- All work executed inside the original isolated detached worktree; all 100 `SCOPE.json` protected paths remain byte-identical, `composer.lock` is unchanged (28 locked packages), and internal tooling is kept separate.
 
 ---
 
@@ -48,7 +48,7 @@
 
 ## 4. Five-Repository Coordination & Standards (`SC-REL-RC01–04`, `SC-STD-001`, `SC-STD-002`)
 
-- All five `ShivaComputers-nl` repos (`shivacomputers-web`, `shiva-assist`, `shiva-assist-site`, `shiva-rescue-os`, `shiva-rescue-site`) were verified read-only (`0` mutations, `0` SDM mentions). `shiva-nav 1.0.0` is byte-identical on `main`, `shiva-assist-site`, and `shiva-rescue-site`; Option A (`/services` 200) preserves every 1.0.0 link.
+- All five `ShivaComputers-nl` repos (`shivacomputers-web`, `shiva-assist`, `shiva-assist-site`, `shiva-rescue-os`, `shiva-rescue-site`) were verified read-only (`0` mutations). `shiva-nav 1.0.0` is byte-identical on `main`, `shiva-assist-site`, and `shiva-rescue-site`; Option A (`/services` 200) preserves every 1.0.0 link.
 - **`SC-STD-001`:** Parser-aware AST inspection (`nikic/php-parser v5.9.0`) verifies `0` violations > 15 body lines and `0` naming findings across all changed/new callables, with untouched legacy methods inventoried separately.
 - **`SC-STD-002`:** Automation-first working approach applied (reusable verification/export scripts, bulk remediation, consolidated evidence, explicit boundaries) without treating `SC-STD-002` as an authorization expansion.
 
