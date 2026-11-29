@@ -19,6 +19,7 @@ final class ContactReliabilityTest extends TestCase
     {
         $this->isolatedStorage = sys_get_temp_dir() . '/sc-rel-' . bin2hex(random_bytes(6));
         mkdir($this->isolatedStorage, 0700, true);
+        @chmod($this->isolatedStorage, 0700);
         putenv('STORAGE_PATH=' . $this->isolatedStorage);
         putenv('MAIL_TRANSPORT=file');
         putenv('APP_ENV=development');
@@ -121,6 +122,7 @@ final class ContactReliabilityTest extends TestCase
         (new Storage($this->isolatedStorage))->secret();
         foreach (['{corrupt', ''] as $badPayload) {
             file_put_contents($this->isolatedStorage . '/rate-limit.json', $badPayload);
+            @chmod($this->isolatedStorage . '/rate-limit.json', 0600);
             $response = $this->handle(new Request('POST', '/en/contact', $this->validPost(), ip: '198.51.100.5'));
             self::assertSame(503, $response->status);
             self::assertStringContainsString('temporarily unavailable', $response->body);

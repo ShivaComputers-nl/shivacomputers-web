@@ -8,13 +8,18 @@ use Closure;
 use RuntimeException;
 
 /**
- * The private storage folder next to public/. Deployments never overwrite or delete it,
- * so it keeps the secret key, rate-limit data and any message that could not be emailed.
+ * Private storage directory outside public/. Deployments preserve it across releases
+ * for the signing secret, rate-limit state, and fallback messages.
+ * Uses process-crash-consistent temp/fsync/rename writes and stable non-unlinked lock files;
+ * does not claim system-crash or power-loss durability.
  */
 final class Storage
 {
     private const SECRET_HEX_LENGTH = 64;
     private const MAX_SECRET_BYTES = 128;
+    private const FILE_TYPE_MASK = 0170000;
+    private const DIR_TYPE = 0040000;
+    private const REGULAR_TYPE = 0100000;
 
     private ?Closure $io = null;
 
@@ -32,16 +37,17 @@ final class Storage
 
     public function path(string $name): string
     {
+        $this->assertSafeRelativeName($name);
         $this->ensureDirectory();
 
         return $this->directory . '/' . $name;
     }
 
-    /** The secret used to sign form tokens and hash IP addresses, initialized atomically once. */
+    /** The signing secret, initialized once under a stable lock file without unlinking it. */
     public function secret(): string
     {
         $file = $this->path('app.key');
-        $lockHandle = $this->openLockHandle($file . '.lock');
+        $lockHandle = $this->openStableLockHandle($file . '.lock');
 
         try {
             return $this->loadOrInitializeLockedSecret($lockHandle, $file);
@@ -51,51 +57,95 @@ final class Storage
         }
     }
 
+    private function assertSafeRelativeName(string $name): void
+    {
+        if ($name === '' || str_starts_with($name, '/') || str_contains($name, '\\') || str_contains($name, '..')) {
+            throw new RuntimeException('Invalid private storage relative path.');
+        }
+    }
+
     private function ensureDirectory(): void
     {
-        clearstatcache(true, $this->directory);
-        if (is_link($this->directory)) {
-            throw new RuntimeException('Private storage directory must not be a symlink.');
-        }
-        if (is_dir($this->directory)) {
-            $this->assertSafeMode('perms_dir', $this->directory, true);
+        $stat = $this->inspectPath($this->directory);
+        if ($stat === null) {
+            $this->createPrivateDirectory();
 
             return;
         }
-        $this->createPrivateDirectory();
+        if (($stat['mode'] & self::FILE_TYPE_MASK) !== self::DIR_TYPE) {
+            throw new RuntimeException('Private storage path is not a directory.');
+        }
+        $this->assertSafeMode('perms_dir', $this->directory, true);
     }
 
     private function createPrivateDirectory(): void
     {
-        if (file_exists($this->directory)) {
-            throw new RuntimeException('Private storage path is not a directory.');
-        }
         $created = $this->runIo('mkdir', fn (): bool => @mkdir($this->directory, 0700, true));
         if ($created !== true && !is_dir($this->directory)) {
             throw new RuntimeException("Cannot create storage folder {$this->directory}.");
         }
-        if (is_link($this->directory) || $this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
+        $stat = $this->inspectPath($this->directory);
+        if ($stat === null || ($stat['mode'] & self::FILE_TYPE_MASK) !== self::DIR_TYPE) {
+            throw new RuntimeException('Private storage path is not a valid directory.');
+        }
+        if ($this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
             throw new RuntimeException('Cannot protect private storage directory.');
         }
         $this->assertSafeMode('perms_dir', $this->directory, true);
     }
 
     /** @return resource */
-    private function openLockHandle(string $lockFile)
+    private function openStableLockHandle(string $lockFile)
     {
-        $this->assertRegularIfExists($lockFile, 'secret lock');
-        $existed = file_exists($lockFile);
-        $handle = $this->runIo('lock_open', fn () => @fopen($lockFile, 'c+'));
-        if (!is_resource($handle)) {
-            throw new RuntimeException('Cannot open private storage secret lock file.');
+        $stat = $this->inspectRegularOrAbsent($lockFile, 'secret lock');
+        if ($stat === null) {
+            $this->publishStableLockFile($lockFile);
+            $stat = $this->inspectRegularOrAbsent($lockFile, 'secret lock');
         }
-        if (!$existed && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
-            fclose($handle);
-            @unlink($lockFile);
-            throw new RuntimeException('Cannot set permissions on private storage secret lock file.');
+        if ($stat === null) {
+            throw new RuntimeException('Cannot establish private storage secret lock file.');
         }
 
-        return $handle;
+        return $this->openVerifiedRegularHandle($lockFile, 'rb+', $stat, 'lock_open');
+    }
+
+    private function publishStableLockFile(string $lockFile): void
+    {
+        $tempFile = sprintf('%s/.app.key.lock-%s.tmp', $this->directory, bin2hex(random_bytes(8)));
+        $handle = $this->runIo('lock_temp_open', fn () => @fopen($tempFile, 'xb'));
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Cannot prepare private storage secret lock file.');
+        }
+
+        $ready = $this->restrictLockTempFile($handle, $tempFile);
+        fclose($handle);
+        $this->linkAndCleanupLockTemp($tempFile, $lockFile, $ready);
+    }
+
+    /** @param resource $handle */
+    private function restrictLockTempFile($handle, string $tempFile): bool
+    {
+        if (!$this->isRegularHandle($handle)) {
+            return false;
+        }
+        if ($this->runIo('chmod_lock', fn (): bool => @chmod($tempFile, 0600)) !== true) {
+            return false;
+        }
+
+        return $this->isSafeHandleMode('perms_lock_temp', $handle);
+    }
+
+    private function linkAndCleanupLockTemp(string $tempFile, string $lockFile, bool $ready): void
+    {
+        if (!$ready) {
+            @unlink($tempFile);
+            throw new RuntimeException('Cannot set permissions on private storage secret lock file.');
+        }
+        $linked = $this->runIo('link_lock', fn (): bool => @link($tempFile, $lockFile));
+        @unlink($tempFile);
+        if ($linked !== true && $this->inspectPath($lockFile) === null) {
+            throw new RuntimeException('Cannot publish private storage secret lock file.');
+        }
     }
 
     /** @param resource $lockHandle */
@@ -104,28 +154,29 @@ final class Storage
         if ($this->runIo('lock', fn (): bool => flock($lockHandle, LOCK_EX)) !== true) {
             throw new RuntimeException('Cannot lock private storage secret file.');
         }
-        $this->assertSafeMode('perms_lock', $file . '.lock', false);
-
-        clearstatcache(true, $file);
-        if (file_exists($file)) {
-            return $this->readExistingSecret($file);
+        if (!$this->isSafeHandleMode('perms_lock', $lockHandle)) {
+            throw new RuntimeException('Private storage secret lock file has unsafe permissions.');
         }
+        $stat = $this->inspectRegularOrAbsent($file, 'secret');
 
-        return $this->createSecretAtomically($file);
+        return $stat !== null ? $this->readExistingSecret($file, $stat) : $this->createSecretAtomically($file);
     }
 
-    private function readExistingSecret(string $file): string
+    /** @param array<string|int, mixed> $expectedStat */
+    private function readExistingSecret(string $file, array $expectedStat): string
     {
-        if (is_link($file) || !is_file($file)) {
-            throw new RuntimeException('Private storage secret path is not a regular file.');
-        }
-        $this->assertSafeMode('perms_secret', $file, false);
-        $raw = $this->runIo('read', fn () => @file_get_contents($file, false, null, 0, self::MAX_SECRET_BYTES));
-        if (!is_string($raw)) {
-            throw new RuntimeException('Cannot read private storage secret file.');
+        $handle = $this->openVerifiedRegularHandle($file, 'rb', $expectedStat, 'read_open');
+
+        try {
+            if (!$this->isSafeHandleMode('perms_secret', $handle)) {
+                throw new RuntimeException('Private storage secret file has unsafe permissions.');
+            }
+            $raw = $this->runIo('read', fn () => stream_get_contents($handle, self::MAX_SECRET_BYTES));
+        } finally {
+            fclose($handle);
         }
 
-        return $this->assertValidSecret(trim($raw));
+        return $this->assertValidSecret(is_string($raw) ? trim($raw) : '');
     }
 
     private function createSecretAtomically(string $file): string
@@ -136,6 +187,7 @@ final class Storage
             @unlink($tempFile);
             throw new RuntimeException('Cannot persist private storage secret file.');
         }
+        $this->inspectRegularOrAbsent($file, 'secret');
         if ($this->runIo('rename', fn (): bool => @rename($tempFile, $file)) !== true) {
             @unlink($tempFile);
             throw new RuntimeException('Cannot finalize private storage secret file.');
@@ -161,22 +213,25 @@ final class Storage
     /** @param resource $handle */
     private function protectWriteAndSync($handle, string $tempFile, string $secret): bool
     {
+        if (!$this->isRegularHandle($handle)) {
+            return false;
+        }
         if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
             return false;
         }
-        if (!$this->isSafeMode('perms_temp', $tempFile, false)) {
-            return false;
-        }
-        if ($this->runIo('write', fn () => fwrite($handle, $secret)) !== strlen($secret)) {
+        if (!$this->isSafeHandleMode('perms_temp', $handle)) {
             return false;
         }
 
-        return $this->flushAndSync($handle);
+        return $this->writeFlushAndSync($handle, $secret);
     }
 
     /** @param resource $handle */
-    private function flushAndSync($handle): bool
+    private function writeFlushAndSync($handle, string $secret): bool
     {
+        if ($this->runIo('write', fn () => fwrite($handle, $secret)) !== strlen($secret)) {
+            return false;
+        }
         if ($this->runIo('flush', fn (): bool => fflush($handle)) !== true) {
             return false;
         }
@@ -184,31 +239,92 @@ final class Storage
         return $this->runIo('sync', fn (): bool => function_exists('fsync') ? @fsync($handle) : true) === true;
     }
 
-    private function assertRegularIfExists(string $path, string $label): void
+    /** @return array<string|int, mixed>|null */
+    private function inspectPath(string $path): ?array
     {
         clearstatcache(true, $path);
-        if (is_link($path) || (file_exists($path) && !is_file($path))) {
+        if (is_link($path)) {
+            throw new RuntimeException('Private storage path must not be a symbolic link.');
+        }
+        $stat = @lstat($path);
+
+        return is_array($stat) ? $stat : null;
+    }
+
+    /** @return array<string|int, mixed>|null */
+    private function inspectRegularOrAbsent(string $path, string $label): ?array
+    {
+        $stat = $this->inspectPath($path);
+        if ($stat !== null && ($stat['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_TYPE) {
             throw new RuntimeException("Private storage {$label} path is not a regular file.");
         }
+
+        return $stat;
+    }
+
+    /**
+     * @param array<string|int, mixed> $expectedStat
+     * @return resource
+     */
+    private function openVerifiedRegularHandle(string $path, string $mode, array $expectedStat, string $op)
+    {
+        $handle = $this->runIo($op, fn () => @fopen($path, $mode));
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Cannot open private storage file.');
+        }
+        $fstat = fstat($handle);
+        if (!$this->matchesRegularStat($fstat, $expectedStat)) {
+            fclose($handle);
+            throw new RuntimeException('Private storage file changed type or identity.');
+        }
+
+        return $handle;
+    }
+
+    /** @param resource $handle */
+    private function isRegularHandle($handle): bool
+    {
+        $fstat = fstat($handle);
+
+        return is_array($fstat) && ($fstat['mode'] & self::FILE_TYPE_MASK) === self::REGULAR_TYPE;
+    }
+
+    /** @param array<string|int, mixed>|false $fstat @param array<string|int, mixed> $expected */
+    private function matchesRegularStat(array|false $fstat, array $expected): bool
+    {
+        if (!is_array($fstat) || ($fstat['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_TYPE) {
+            return false;
+        }
+        if ($fstat['ino'] > 0 && ($fstat['ino'] !== $expected['ino'] || $fstat['dev'] !== $expected['dev'])) {
+            return false;
+        }
+
+        return true;
     }
 
     private function assertSafeMode(string $op, string $path, bool $isDir): void
     {
-        if (!$this->isSafeMode($op, $path, $isDir)) {
+        clearstatcache(true, $path);
+        $fallback = $isDir ? 0700 : 0600;
+        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
+        if (!is_int($raw) || ($raw & 0777 & ($isDir ? 0077 : 0177)) !== 0) {
             throw new RuntimeException('Private storage path has unsafe permissions.');
         }
     }
 
-    private function isSafeMode(string $op, string $path, bool $isDir): bool
+    /** @param resource $handle */
+    private function isSafeHandleMode(string $op, $handle): bool
     {
-        clearstatcache(true, $path);
-        $fallback = $isDir ? 0700 : 0600;
-        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
-        if (!is_int($raw)) {
-            return false;
-        }
+        $raw = $this->runIo($op, static function () use ($handle): int|false {
+            if (PHP_OS_FAMILY === 'Windows') {
+                return 0600;
+            }
+            $stat = fstat($handle);
 
-        return ($raw & 0777 & ($isDir ? 0077 : 0177)) === 0;
+            return is_array($stat) ? (int) $stat['mode'] : false;
+        });
+
+        return is_int($raw) && ($raw & 0777 & 0177) === 0;
     }
 
     private function assertValidSecret(string $secret): string

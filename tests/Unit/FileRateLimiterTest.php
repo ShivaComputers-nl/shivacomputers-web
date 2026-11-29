@@ -34,7 +34,7 @@ final class FileRateLimiterTest extends TestCase
         foreach (scandir($dir) ?: [] as $entry) {
             if ($entry !== '.' && $entry !== '..') {
                 $path = $dir . '/' . $entry;
-                is_dir($path) ? $this->removeDirectory($path) : @unlink($path);
+                (!is_link($path) && is_dir($path)) ? $this->removeDirectory($path) : @unlink($path);
             }
         }
         @rmdir($dir);
@@ -87,7 +87,7 @@ final class FileRateLimiterTest extends TestCase
         self::assertStringNotContainsString('198.51.100.14', $logs[0]);
     }
 
-    public function testExclusiveLockFailureFailsClosedWithoutCreatingOrMutatingState(): void
+    public function testExclusiveLockFailureFailsClosedWithoutCreatingState(): void
     {
         $file = $this->tempDir . '/rl.json';
         $logs = [];
@@ -105,8 +105,8 @@ final class FileRateLimiterTest extends TestCase
     {
         $emptyFile = $this->tempDir . '/empty.json';
         $corruptFile = $this->tempDir . '/corrupt.json';
-        file_put_contents($emptyFile, '');
-        file_put_contents($corruptFile, '{not-valid-json');
+        $this->createPrivateFile($emptyFile, '');
+        $this->createPrivateFile($corruptFile, '{not-valid-json');
         $logs = [];
         $logger = static function (string $m) use (&$logs): void { $logs[] = $m; };
 
@@ -125,8 +125,7 @@ final class FileRateLimiterTest extends TestCase
         $committedBefore = (string) file_get_contents($file);
 
         foreach (['write', 'flush', 'sync', 'chmod', 'rename'] as $faultOp) {
-            $faulty = $this->limiterWithFault($file, $faultOp, 30_000);
-            self::assertSame(IRateLimiter::UNAVAILABLE, $faulty->attempt('198.51.100.17'));
+            self::assertSame(IRateLimiter::UNAVAILABLE, $this->limiterWithFault($file, $faultOp, 30_000)->attempt('198.51.100.17'));
             self::assertSame($committedBefore, (string) file_get_contents($file));
         }
 
@@ -135,37 +134,35 @@ final class FileRateLimiterTest extends TestCase
         self::assertSame(IRateLimiter::LIMITED, $base->attempt('198.51.100.17'));
     }
 
-    public function testUnsafeExistingDirectoryLockAndStatePermissionsFailClosed(): void
+    public function testNativePosixPermissionsRejectUnsafeDirectoryLockAndStateWithoutUnlinkingLock(): void
     {
-        $file = $this->tempDir . '/perm-check.json';
-        self::assertSame(IRateLimiter::ALLOWED, (new FileRateLimiter($file, $this->secret))->attempt('198.51.100.18'));
-        $checks = [['perms_dir', 0755], ['perms_lock', 0644], ['perms_file', 0644]];
+        $dir = $this->tempDir . '/posix';
+        mkdir($dir, 0700, true);
+        @chmod($dir, 0700);
+        $file = $dir . '/rl.json';
+        $limiter = (new FileRateLimiter($file, $this->secret))->withHooks(logger: static function (string $m): void {});
 
-        foreach ($checks as [$op, $unsafeMode]) {
-            $limiter = (new FileRateLimiter($file, $this->secret))->withHooks(
-                io: static fn (string $k, \Closure $fn): mixed => $k === $op ? $unsafeMode : $fn(),
-                logger: static function (string $m): void {},
-            );
-            self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        self::assertSame(IRateLimiter::ALLOWED, $limiter->attempt('198.51.100.18'));
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->assertHookPermissionFailures($file);
+
+            return;
         }
+        $this->assertNativePosixModesAndStableLock($dir, $file, $limiter);
     }
 
-    public function testLockChmodFailureCleansLockAndRetryStillEnforcesPermissions(): void
+    public function testFailedLockTempChmodDoesNotCreateLockAndAllowsCleanRetry(): void
     {
         $file = $this->tempDir . '/retry.json';
         $failing = (new FileRateLimiter($file, $this->secret))->withHooks(
             io: static fn (string $op, \Closure $fn): mixed => $op === 'chmod_lock' ? false : $fn(),
             logger: static function (string $m): void {},
         );
+
         self::assertSame(IRateLimiter::UNAVAILABLE, $failing->attempt('198.51.100.19'));
         self::assertFileDoesNotExist($file . '.lock');
-
-        file_put_contents($file . '.lock', '');
-        $unsafeRetry = (new FileRateLimiter($file, $this->secret))->withHooks(
-            io: static fn (string $op, \Closure $fn): mixed => $op === 'perms_lock' ? 0644 : $fn(),
-            logger: static function (string $m): void {},
-        );
-        self::assertSame(IRateLimiter::UNAVAILABLE, $unsafeRetry->attempt('198.51.100.19'));
+        self::assertSame([], glob($this->tempDir . '/.ratelimit.lock-*.tmp') ?: []);
+        self::assertSame(IRateLimiter::ALLOWED, (new FileRateLimiter($file, $this->secret))->attempt('198.51.100.19'));
     }
 
     public function testTempFilePermissionsAreRestrictedBeforeWritingQuotaPayload(): void
@@ -184,16 +181,94 @@ final class FileRateLimiterTest extends TestCase
         self::assertNotContains('write', $ops);
     }
 
-    public function testParallelProcessesNeverExceedConfiguredQuota(): void
+    public function testUnexpectedFilesystemObjectsAndDanglingSymlinksFailClosed(): void
+    {
+        $asDir = $this->tempDir . '/state-is-dir';
+        mkdir($asDir, 0700, true);
+        $lockIsDir = $this->tempDir . '/lock-is-dir.json';
+        mkdir($lockIsDir . '.lock', 0700, true);
+        $logger = static function (string $m): void {};
+
+        self::assertSame(IRateLimiter::UNAVAILABLE, (new FileRateLimiter($asDir, $this->secret))->withHooks(logger: $logger)->attempt('198.51.100.21'));
+        self::assertSame(IRateLimiter::UNAVAILABLE, (new FileRateLimiter($lockIsDir, $this->secret))->withHooks(logger: $logger)->attempt('198.51.100.21'));
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $this->assertDanglingSymlinksRejected();
+        }
+    }
+
+    public function testParallelProcessesShareSingleStableLockUnderSynchronizedBarrier(): void
     {
         $file = $this->tempDir . '/parallel.json';
-        $outcomes = $this->runParallelAttempts($file, 8);
+        $outcomes = $this->runBarrierParallelAttempts($file, 8);
         $decoded = json_decode((string) file_get_contents($file), true, 16, JSON_THROW_ON_ERROR);
 
         self::assertSame(5, count(array_keys($outcomes, IRateLimiter::ALLOWED, true)));
         self::assertSame(3, count(array_keys($outcomes, IRateLimiter::LIMITED, true)));
         self::assertSame(0, count(array_keys($outcomes, IRateLimiter::UNAVAILABLE, true)));
         self::assertCount(5, array_values($decoded)[0]);
+        if (PHP_OS_FAMILY !== 'Windows') {
+            self::assertSame(0600, fileperms($file) & 0777);
+            self::assertSame(0600, fileperms($file . '.lock') & 0777);
+        }
+    }
+
+    private function createPrivateFile(string $path, string $content): void
+    {
+        file_put_contents($path, $content);
+        @chmod($path, 0600);
+    }
+
+    private function assertNativePosixModesAndStableLock(string $dir, string $file, FileRateLimiter $limiter): void
+    {
+        $lock = $file . '.lock';
+        self::assertSame(0600, fileperms($file) & 0777);
+        self::assertSame(0600, fileperms($lock) & 0777);
+        $inode = fileinode($lock);
+
+        chmod($lock, 0644);
+        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        self::assertSame($inode, fileinode($lock));
+
+        chmod($lock, 0600);
+        $this->assertUnsafeStateAndDirRejectedNatively($dir, $file, $limiter);
+    }
+
+    private function assertUnsafeStateAndDirRejectedNatively(string $dir, string $file, FileRateLimiter $limiter): void
+    {
+        chmod($file, 0644);
+        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        chmod($file, 0600);
+
+        chmod($dir, 0755);
+        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        chmod($dir, 0700);
+        self::assertSame(IRateLimiter::ALLOWED, $limiter->attempt('198.51.100.18'));
+    }
+
+    private function assertHookPermissionFailures(string $file): void
+    {
+        foreach ([['perms_dir', 0755], ['perms_lock', 0644], ['perms_file', 0644]] as [$op, $mode]) {
+            $limiter = (new FileRateLimiter($file, $this->secret))->withHooks(
+                io: static fn (string $k, \Closure $fn): mixed => $k === $op ? $mode : $fn(),
+                logger: static function (string $m): void {},
+            );
+            self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        }
+    }
+
+    private function assertDanglingSymlinksRejected(): void
+    {
+        $target = $this->tempDir . '/never-created-target';
+        $danglingState = $this->tempDir . '/dangling-state.json';
+        $danglingLock = $this->tempDir . '/dangling-lock.json';
+        symlink($target, $danglingState);
+        symlink($target, $danglingLock . '.lock');
+        $logger = static function (string $m): void {};
+
+        self::assertSame(IRateLimiter::UNAVAILABLE, (new FileRateLimiter($danglingState, $this->secret))->withHooks(logger: $logger)->attempt('198.51.100.22'));
+        self::assertSame(IRateLimiter::UNAVAILABLE, (new FileRateLimiter($danglingLock, $this->secret))->withHooks(logger: $logger)->attempt('198.51.100.22'));
+        self::assertFileDoesNotExist($target);
     }
 
     private function limiterWithFault(string $file, string $faultOp, int $now): FileRateLimiter
@@ -206,21 +281,24 @@ final class FileRateLimiterTest extends TestCase
     }
 
     /** @return list<string> */
-    private function runParallelAttempts(string $file, int $workers): array
+    private function runBarrierParallelAttempts(string $file, int $workers): array
     {
-        $script = $this->writeWorkerScript($file);
+        $barrier = $this->tempDir . '/go.barrier';
+        $script = $this->writeWorkerScript($file, $barrier);
         $procs = $this->spawnWorkers($script, $workers);
+        file_put_contents($barrier, 'go');
 
         return $this->collectWorkerOutputs($procs);
     }
 
-    private function writeWorkerScript(string $file): string
+    private function writeWorkerScript(string $file, string $barrier): string
     {
         $script = $this->tempDir . '/worker.php';
         $autoload = var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true);
         $code = sprintf(
-            "<?php require %s; echo (new App\\Services\\FileRateLimiter(%s, %s, 5, 3600))->attempt('198.51.100.99');",
+            "<?php require %s; while (!file_exists(%s)) { usleep(1000); } echo (new App\\Services\\FileRateLimiter(%s, %s, 5, 3600))->attempt('198.51.100.99');",
             $autoload,
+            var_export($barrier, true),
             var_export($file, true),
             var_export($this->secret, true),
         );

@@ -9,14 +9,17 @@ use Closure;
 use JsonException;
 
 /**
- * Allows bounded submissions per visitor per window using exclusive lock serialization,
- * process-crash-consistent temp-file/rename persistence, strict permission validation, and fail-closed I/O.
- * Visitor identifiers are stored only as keyed cryptographic HMAC-SHA256 digests and pruned on write.
+ * Allows bounded submissions per visitor per window using a stable non-unlinked lock file,
+ * process-crash-consistent temp/fsync/rename persistence, strict filesystem-object and permission
+ * checks, and fail-closed I/O. Visitor identifiers are stored only as keyed cryptographic HMAC-SHA256 digests.
  */
 final class FileRateLimiter implements IRateLimiter
 {
     private const MAX_FILE_BYTES = 1048576;
     private const HASH_LENGTH = 64;
+    private const FILE_TYPE_MASK = 0170000;
+    private const DIR_TYPE = 0040000;
+    private const REGULAR_TYPE = 0100000;
 
     private ?Closure $clock = null;
     private ?Closure $io = null;
@@ -45,13 +48,19 @@ final class FileRateLimiter implements IRateLimiter
         if (!$this->validatePrivateDirectory(dirname($this->file))) {
             return self::UNAVAILABLE;
         }
-        $lockHandle = $this->openLockHandle();
+        $lockHandle = $this->openStableLockHandle();
         if ($lockHandle === null) {
             return self::UNAVAILABLE;
         }
 
+        return $this->runLockedAttempt($lockHandle, $this->visitorHash($visitor));
+    }
+
+    /** @param resource $lockHandle */
+    private function runLockedAttempt($lockHandle, string $visitorKey): string
+    {
         try {
-            return $this->evaluateLockedAttempt($lockHandle, $this->visitorHash($visitor));
+            return $this->evaluateLockedAttempt($lockHandle, $visitorKey);
         } finally {
             @flock($lockHandle, LOCK_UN);
             fclose($lockHandle);
@@ -60,13 +69,13 @@ final class FileRateLimiter implements IRateLimiter
 
     private function validatePrivateDirectory(string $directory): bool
     {
-        clearstatcache(true, $directory);
-        if (is_link($directory) || !is_dir($directory)) {
+        $stat = $this->inspectPath($directory);
+        if ($stat === false || $stat === null || ($stat['mode'] & self::FILE_TYPE_MASK) !== self::DIR_TYPE) {
             $this->logFailure('invalid_directory');
 
             return false;
         }
-        if (!$this->isSafeMode('perms_dir', $directory, true)) {
+        if (!$this->isSafeDirMode($directory)) {
             $this->logFailure('unsafe_directory_permissions');
 
             return false;
@@ -76,44 +85,68 @@ final class FileRateLimiter implements IRateLimiter
     }
 
     /** @return resource|null */
-    private function openLockHandle()
+    private function openStableLockHandle()
     {
         $lockFile = $this->file . '.lock';
-        clearstatcache(true, $lockFile);
-        if (is_link($lockFile) || (file_exists($lockFile) && !is_file($lockFile))) {
-            $this->logFailure('invalid_lock_file');
-
+        $stat = $this->inspectRegularOrAbsent($lockFile, 'invalid_lock_file');
+        if ($stat === false) {
             return null;
         }
-        $existed = file_exists($lockFile);
-        $handle = $this->runIo('open', fn () => @fopen($lockFile, 'c+'));
+        if ($stat === null && !$this->publishStableLockFile($lockFile)) {
+            return null;
+        }
+        $verifiedStat = $stat ?? $this->inspectRegularOrAbsent($lockFile, 'invalid_lock_file');
 
-        return is_resource($handle) ? $this->protectNewLockHandle($handle, $lockFile, $existed) : $this->failOpen();
+        return is_array($verifiedStat) ? $this->openVerifiedHandle($lockFile, 'rb+', $verifiedStat, 'open') : null;
     }
 
-    /** @return null */
-    private function failOpen()
+    private function publishStableLockFile(string $lockFile): bool
     {
-        $this->logFailure('open_failed');
+        $tempFile = sprintf('%s/.ratelimit.lock-%s.tmp', dirname($this->file), bin2hex(random_bytes(8)));
+        $handle = $this->runIo('lock_temp_open', fn () => @fopen($tempFile, 'xb'));
+        if (!is_resource($handle)) {
+            $this->logFailure('open_failed');
 
-        return null;
+            return false;
+        }
+
+        $ready = $this->restrictLockTemp($handle, $tempFile);
+        fclose($handle);
+
+        return $this->linkAndCleanupLockTemp($tempFile, $lockFile, $ready);
     }
 
-    /**
-     * @param resource $handle
-     * @return resource|null
-     */
-    private function protectNewLockHandle($handle, string $lockFile, bool $existed)
+    /** @param resource $handle */
+    private function restrictLockTemp($handle, string $tempFile): bool
     {
-        if (!$existed && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
-            fclose($handle);
-            @unlink($lockFile);
+        if (!$this->isRegularHandle($handle)) {
+            return false;
+        }
+        if ($this->runIo('chmod_lock', fn (): bool => @chmod($tempFile, 0600)) !== true) {
             $this->logFailure('chmod_lock_failed');
 
-            return null;
+            return false;
         }
 
-        return $handle;
+        return $this->isSafeHandleMode('perms_lock_temp', $handle);
+    }
+
+    private function linkAndCleanupLockTemp(string $tempFile, string $lockFile, bool $ready): bool
+    {
+        if (!$ready) {
+            @unlink($tempFile);
+
+            return false;
+        }
+        $linked = $this->runIo('link_lock', fn (): bool => @link($tempFile, $lockFile));
+        @unlink($tempFile);
+        if ($linked !== true && !is_array($this->inspectPath($lockFile))) {
+            $this->logFailure('link_lock_failed');
+
+            return false;
+        }
+
+        return true;
     }
 
     /** @param resource $lockHandle */
@@ -124,7 +157,7 @@ final class FileRateLimiter implements IRateLimiter
 
             return self::UNAVAILABLE;
         }
-        if (!$this->isSafeMode('perms_lock', $this->file . '.lock', false)) {
+        if (!$this->isSafeHandleMode('perms_lock', $lockHandle)) {
             $this->logFailure('unsafe_lock_permissions');
 
             return self::UNAVAILABLE;
@@ -154,39 +187,47 @@ final class FileRateLimiter implements IRateLimiter
     /** @return array<string, list<int>>|null */
     private function loadCommittedEntries(): ?array
     {
-        clearstatcache(true, $this->file);
-        if (!file_exists($this->file)) {
+        $stat = $this->inspectRegularOrAbsent($this->file, 'invalid_file');
+        if ($stat === false) {
+            return null;
+        }
+        if ($stat === null) {
             return [];
         }
-        if (is_link($this->file) || !is_file($this->file)) {
-            $this->logFailure('invalid_file');
 
-            return null;
-        }
-        if (!$this->isSafeMode('perms_file', $this->file, false)) {
-            $this->logFailure('unsafe_file_permissions');
-
-            return null;
-        }
-
-        return $this->readExistingStateFile();
+        return $this->readExistingStateFile($stat);
     }
 
-    /** @return array<string, list<int>>|null */
-    private function readExistingStateFile(): ?array
+    /**
+     * @param array<string|int, mixed> $expectedStat
+     * @return array<string, list<int>>|null
+     */
+    private function readExistingStateFile(array $expectedStat): ?array
     {
-        $handle = $this->runIo('read_open', fn () => @fopen($this->file, 'rb'));
-        if (!is_resource($handle)) {
-            $this->logFailure('read_open_failed');
-
+        $handle = $this->openVerifiedHandle($this->file, 'rb', $expectedStat, 'read_open');
+        if ($handle === null) {
             return null;
         }
 
         try {
-            $raw = $this->runIo('read', fn () => stream_get_contents($handle, self::MAX_FILE_BYTES + 1));
+            return $this->readVerifiedHandle($handle);
         } finally {
             fclose($handle);
         }
+    }
+
+    /**
+     * @param resource $handle
+     * @return array<string, list<int>>|null
+     */
+    private function readVerifiedHandle($handle): ?array
+    {
+        if (!$this->isSafeHandleMode('perms_file', $handle)) {
+            $this->logFailure('unsafe_file_permissions');
+
+            return null;
+        }
+        $raw = $this->runIo('read', fn () => stream_get_contents($handle, self::MAX_FILE_BYTES + 1));
 
         return $this->decodeExistingPayload($raw);
     }
@@ -219,19 +260,15 @@ final class FileRateLimiter implements IRateLimiter
             return null;
         }
 
-        return $this->validateDecodedStructure($decoded);
+        return is_array($decoded) ? $this->collectValidatedEntries($decoded) : $this->failInvalidStructure();
     }
 
-    /** @return array<string, list<int>>|null */
-    private function validateDecodedStructure(mixed $decoded): ?array
+    /** @return null */
+    private function failInvalidStructure()
     {
-        if (!is_array($decoded)) {
-            $this->logFailure('invalid_structure');
+        $this->logFailure('invalid_structure');
 
-            return null;
-        }
-
-        return $this->collectValidatedEntries($decoded);
+        return null;
     }
 
     /**
@@ -320,12 +357,15 @@ final class FileRateLimiter implements IRateLimiter
     /** @param resource $handle */
     private function protectWriteAndSync($handle, string $tempFile, string $payload): bool
     {
+        if (!$this->isRegularHandle($handle)) {
+            return false;
+        }
         if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
             $this->logFailure('chmod_failed');
 
             return false;
         }
-        if (!$this->isSafeMode('perms_temp', $tempFile, false)) {
+        if (!$this->isSafeHandleMode('perms_temp', $handle)) {
             $this->logFailure('unsafe_temp_permissions');
 
             return false;
@@ -358,6 +398,11 @@ final class FileRateLimiter implements IRateLimiter
 
     private function commitTempFile(string $tempFile): bool
     {
+        if ($this->inspectRegularOrAbsent($this->file, 'invalid_file') === false) {
+            @unlink($tempFile);
+
+            return false;
+        }
         if ($this->runIo('rename', fn (): bool => @rename($tempFile, $this->file)) !== true) {
             @unlink($tempFile);
             $this->logFailure('rename_failed');
@@ -368,16 +413,92 @@ final class FileRateLimiter implements IRateLimiter
         return true;
     }
 
-    private function isSafeMode(string $op, string $path, bool $isDir): bool
+    /** @return array<string|int, mixed>|false|null */
+    private function inspectPath(string $path): array|false|null
     {
         clearstatcache(true, $path);
-        $fallback = $isDir ? 0700 : 0600;
-        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
-        if (!is_int($raw)) {
+        if (is_link($path)) {
+            return false;
+        }
+        $stat = @lstat($path);
+
+        return is_array($stat) ? $stat : null;
+    }
+
+    /** @return array<string|int, mixed>|false|null */
+    private function inspectRegularOrAbsent(string $path, string $reason): array|false|null
+    {
+        $stat = $this->inspectPath($path);
+        if ($stat === false || (is_array($stat) && ($stat['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_TYPE)) {
+            $this->logFailure($reason);
+
             return false;
         }
 
-        return ($raw & 0777 & ($isDir ? 0077 : 0177)) === 0;
+        return $stat;
+    }
+
+    /**
+     * @param array<string|int, mixed> $expectedStat
+     * @return resource|null
+     */
+    private function openVerifiedHandle(string $path, string $mode, array $expectedStat, string $op)
+    {
+        $handle = $this->runIo($op, fn () => @fopen($path, $mode));
+        if (!is_resource($handle)) {
+            $this->logFailure($op . '_failed');
+
+            return null;
+        }
+        if (!$this->matchesRegularStat(fstat($handle), $expectedStat)) {
+            fclose($handle);
+            $this->logFailure('file_identity_mismatch');
+
+            return null;
+        }
+
+        return $handle;
+    }
+
+    /** @param resource $handle */
+    private function isRegularHandle($handle): bool
+    {
+        $fstat = fstat($handle);
+
+        return is_array($fstat) && ($fstat['mode'] & self::FILE_TYPE_MASK) === self::REGULAR_TYPE;
+    }
+
+    /** @param array<string|int, mixed>|false $fstat @param array<string|int, mixed> $expected */
+    private function matchesRegularStat(array|false $fstat, array $expected): bool
+    {
+        if (!is_array($fstat) || ($fstat['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_TYPE) {
+            return false;
+        }
+
+        return !($fstat['ino'] > 0 && ($fstat['ino'] !== $expected['ino'] || $fstat['dev'] !== $expected['dev']));
+    }
+
+    private function isSafeDirMode(string $directory): bool
+    {
+        clearstatcache(true, $directory);
+        $raw = $this->runIo('perms_dir', fn () => PHP_OS_FAMILY === 'Windows' ? 0700 : @fileperms($directory));
+
+        return is_int($raw) && ($raw & 0777 & 0077) === 0;
+    }
+
+    /** @param resource $handle */
+    private function isSafeHandleMode(string $op, $handle): bool
+    {
+        $raw = $this->runIo($op, static function () use ($handle): int|false {
+            if (PHP_OS_FAMILY === 'Windows') {
+                return 0600;
+            }
+            $stat = fstat($handle);
+
+            return is_array($stat) ? (int) $stat['mode'] : false;
+        });
+
+        return is_int($raw) && ($raw & 0777 & 0177) === 0;
     }
 
     private function visitorHash(string $visitor): string

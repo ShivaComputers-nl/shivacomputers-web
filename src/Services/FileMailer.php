@@ -9,12 +9,16 @@ use App\Services\Interfaces\IMailer;
 use Closure;
 
 /**
- * Persists messages to private storage with pre-write permission enforcement, verified writes,
- * file synchronization (fsync where supported), and atomic rename for process-crash consistency.
- * Used as the primary local development transport and as a durable fallback when mail() fails.
+ * Persists messages to private storage with strict directory/object validation, pre-write
+ * permission enforcement, verified writes, fsync where supported, and atomic rename for
+ * process-crash consistency (without claiming system-crash or power-loss durability).
  */
 final class FileMailer implements IMailer
 {
+    private const FILE_TYPE_MASK = 0170000;
+    private const DIR_TYPE = 0040000;
+    private const REGULAR_TYPE = 0100000;
+
     private ?Closure $io = null;
     private ?Closure $logger = null;
 
@@ -52,31 +56,35 @@ final class FileMailer implements IMailer
 
     private function ensureDirectory(): bool
     {
-        clearstatcache(true, $this->directory);
-        if (is_link($this->directory)) {
+        $stat = $this->inspectPath($this->directory);
+        if ($stat === false) {
             return false;
         }
-        if (is_dir($this->directory)) {
-            return $this->isSafeMode('perms_dir', $this->directory, true);
+        if ($stat === null) {
+            return $this->createPrivateDirectory();
+        }
+        if (($stat['mode'] & self::FILE_TYPE_MASK) !== self::DIR_TYPE) {
+            return false;
         }
 
-        return $this->createPrivateDirectory();
+        return $this->isSafeDirMode($this->directory);
     }
 
     private function createPrivateDirectory(): bool
     {
-        if (file_exists($this->directory)) {
-            return false;
-        }
         $created = $this->runIo('mkdir', fn (): bool => @mkdir($this->directory, 0700, true));
         if ($created !== true && !is_dir($this->directory)) {
             return false;
         }
-        if (is_link($this->directory) || $this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
+        $stat = $this->inspectPath($this->directory);
+        if (!is_array($stat) || ($stat['mode'] & self::FILE_TYPE_MASK) !== self::DIR_TYPE) {
+            return false;
+        }
+        if ($this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
             return false;
         }
 
-        return $this->isSafeMode('perms_dir', $this->directory, true);
+        return $this->isSafeDirMode($this->directory);
     }
 
     private function buildTargetPath(): string
@@ -96,15 +104,32 @@ final class FileMailer implements IMailer
 
     private function writeAtomically(string $target, string $payload): bool
     {
+        if ($this->inspectPath($target) !== null) {
+            $this->logFailure('target_exists_or_unsafe');
+
+            return false;
+        }
         $tempFile = sprintf('%s/.tmp-%s', $this->directory, bin2hex(random_bytes(8)));
         if (!$this->writeVerifiedTempFile($tempFile, $payload)) {
             @unlink($tempFile);
 
             return false;
         }
+
+        return $this->commitAndVerifyTarget($tempFile, $target);
+    }
+
+    private function commitAndVerifyTarget(string $tempFile, string $target): bool
+    {
         if ($this->runIo('rename', fn (): bool => @rename($tempFile, $target)) !== true) {
             @unlink($tempFile);
             $this->logFailure('rename_failed');
+
+            return false;
+        }
+        $stat = $this->inspectPath($target);
+        if (!is_array($stat) || ($stat['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_TYPE) {
+            $this->logFailure('invalid_persisted_target');
 
             return false;
         }
@@ -131,12 +156,15 @@ final class FileMailer implements IMailer
     /** @param resource $handle */
     private function protectWriteAndSync($handle, string $tempFile, string $payload): bool
     {
+        if (!$this->isRegularHandle($handle)) {
+            return false;
+        }
         if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
             $this->logFailure('chmod_failed');
 
             return false;
         }
-        if (!$this->isSafeMode('perms_temp', $tempFile, false)) {
+        if (!$this->isSafeHandleMode('perms_temp', $handle)) {
             $this->logFailure('unsafe_temp_permissions');
 
             return false;
@@ -167,16 +195,47 @@ final class FileMailer implements IMailer
         return true;
     }
 
-    private function isSafeMode(string $op, string $path, bool $isDir): bool
+    /** @return array<string|int, mixed>|false|null */
+    private function inspectPath(string $path): array|false|null
     {
         clearstatcache(true, $path);
-        $fallback = $isDir ? 0700 : 0600;
-        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
-        if (!is_int($raw)) {
+        if (is_link($path)) {
             return false;
         }
+        $stat = @lstat($path);
 
-        return ($raw & 0777 & ($isDir ? 0077 : 0177)) === 0;
+        return is_array($stat) ? $stat : null;
+    }
+
+    /** @param resource $handle */
+    private function isRegularHandle($handle): bool
+    {
+        $fstat = fstat($handle);
+
+        return is_array($fstat) && ($fstat['mode'] & self::FILE_TYPE_MASK) === self::REGULAR_TYPE;
+    }
+
+    private function isSafeDirMode(string $directory): bool
+    {
+        clearstatcache(true, $directory);
+        $raw = $this->runIo('perms_dir', fn () => PHP_OS_FAMILY === 'Windows' ? 0700 : @fileperms($directory));
+
+        return is_int($raw) && ($raw & 0777 & 0077) === 0;
+    }
+
+    /** @param resource $handle */
+    private function isSafeHandleMode(string $op, $handle): bool
+    {
+        $raw = $this->runIo($op, static function () use ($handle): int|false {
+            if (PHP_OS_FAMILY === 'Windows') {
+                return 0600;
+            }
+            $stat = fstat($handle);
+
+            return is_array($stat) ? (int) $stat['mode'] : false;
+        });
+
+        return is_int($raw) && ($raw & 0777 & 0177) === 0;
     }
 
     private function runIo(string $operation, Closure $default): mixed

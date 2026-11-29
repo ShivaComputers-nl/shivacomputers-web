@@ -1,28 +1,28 @@
 # Shiva Computers — Continuation checkpoint
 
-**Checkpoint SC-WEB-RELEASE-001 R03 (29 November 2026).** Final bounded security remediation (existing dir/file/lock permission validation, retry safety, pre-write temp `chmod`, `fsync` + process-crash vs. power-loss durability distinction, PHP 8.2/8.3/8.5 compatibility plan) completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`), superseding R02 candidate `ede51a41ebeb0a081fd343215787e251ed99dff8`. Production `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and STRATO remain unchanged. No GitHub writes, pushes, PRs, merges, CI triggers, workflow edits, or STRATO modifications were performed.
+**Checkpoint SC-WEB-RELEASE-001 R04 (29 November 2026).** Authorized final security closeout (`R04-F01` stable non-unlinked lock identity, `R04-F02` dangling/live symlink & unexpected filesystem object validation, `R04-F03` 139-file rehearsal reconciliation) and isolated Linux Docker runtime verification across PHP `8.2.36`, `8.3.37`, and `8.5.13` completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`), superseding R03 candidate `4d92cb045e04fbd7abe95b8bf7232248d86a9060`. Production `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and STRATO remain unchanged. No GitHub writes, pushes, PRs, merges, CI triggers, workflow edits, or STRATO modifications were performed.
 
-## Current checkpoint (`SC-WEB-RELEASE-001` R03 final security remediation)
+## Current checkpoint (`SC-WEB-RELEASE-001` R04 final security closeout & Linux runtime verification)
 
 | Item | State |
 |---|---|
 | Baseline `develop` | `ff90aafe4af6da1db46dcf95e00f4b4504f2df34` (tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`, 133 tracked files) |
 | Production `main` | `9e18f6ac194a3e43205b2c243c821d5430cdfba0` (tree `03a9286ccf9ca4937adfec2bd7005f9768fe33c6`, 116 tracked files) — unchanged |
-| Superseded prior candidates | R01 `2e31db50...` (tree `72921fbf...`); R02 `ede51a41...` (tree `c63a38d7...`) |
-| Scope compliance | Strictly within original R1.1 `SCOPE.json` (`28/33` modify-only, `6/6` create-only, `100/100` protected baseline files byte-identical, `composer.lock` and `.github/workflows/deploy.yml` untouched) |
-| R03 security hardening | Existing private dir/lock/secret/state permission validation & symlink rejection; unconditional retry permission checks; pre-write `chmod(0600)` + mode check before writing any secret/customer bytes; `fsync` where supported with explicit process-crash consistency vs. system-crash/power-loss durability distinction |
+| Superseded prior candidates | R01 `2e31db50...` (tree `72921fbf...`); R02 `ede51a41...` (tree `c63a38d7...`); R03 `4d92cb04...` (tree `68a5c9f3...`) |
+| Scope compliance | Strictly within original R1.1 `SCOPE.json` (`28/33` modify-only, `6/6` create-only, `100/100` protected baseline files byte-identical, `composer.lock` and `.github/workflows/deploy.yml` untouched) and strict R04 11-path working subset |
+| R04 security closeout | `R04-F01` atomic `@link()` lock publishing with zero lock-file unlinking (single stable inode preserved across retries/contention); `R04-F02` `is_link()` + `lstat()` before absence checks + `fstat()` inode/type/mode checks + path traversal guard rejecting live/dangling symlinks, dirs, FIFOs, sockets, and devices; `R04-F03` 139-file rehearsal reconciliation; explicit process-crash vs. power-loss durability and PHP `O_NOFOLLOW` TOCTOU documentation |
 | Owner decisions (`OD-01`–`OD-07`) | Preserved intact (all 5 portfolio rights confirmed by owner, confirmed business facts, Remote enquiries-only, exact EN/NL accepted-for-delivery headings, revised privacy/retention draft, PHP 8.5 target & confirmed STRATO settings, email forwarding deferred) |
 | Separate `SC-WEB-DEPLOY-001` | Preparation-only proposal preserved in Evidence archive (`10-SC-WEB-DEPLOY-001-PROPOSAL.md`); `deploy.yml` untouched |
-| Fresh local PHPUnit | **244 tests, 1,712 assertions, 0 failures, 0 errors, 0 skipped** (PHP `8.5.1`, locked PHPUnit `11.5.57`, isolated `STORAGE_PATH`, `MAIL_TRANSPORT=file`; XML-validated JUnit). **Isolated PHP 8.2 / 8.3 & live STRATO PHP 8.5 remain NOT RUN / open gates** (`11-PHP-82-83-85-COMPATIBILITY-PLAN.md`). |
-| `SC-STD-001` AST audit | `nikic/php-parser v5.9.0`: **0 violations > 15 body lines**, **0 naming findings**; 14 untouched legacy callables > 15 lines inventoried separately |
-| Browser & route checks | Chrome `158.0.8127.37` (32 URLs, 9 widths `320`–`1440` px + 200% zoom: `0` overflows, `0` contrast failures, 3px focus, native `<details>`, EN↔NL switch) + Firefox `161.0`; 32-URL + 12 special-route smoke matrix and synthetic deploy/interruption/rollback rehearsal green |
-| Independent review | **Pending** independent ChatGPT acceptance of R03 `SC-WEB-RELEASE-001-R03-Candidate.zip` and `SC-WEB-RELEASE-001-R03-Evidence.zip` |
+| Linux Docker PHP 8.2 / 8.3 / 8.5 | **All 3 runtimes passed** on Debian GNU/Linux 13 (`ext4` Docker volumes, unprivileged `uid=33 www-data`, `--network=none`, pinned digests, locked `composer install` + `check-platform-reqs`, verified cleanup): **246 tests, 1,743 assertions, 0 failures, 0 errors, 0 skipped** per runtime + all native POSIX `0700`/`0600`, FIFO, symlink, stable-lock-inode, and barrier-concurrency probes `true` (`11-LINUX-PHP-82-83-85-RUNTIME-MATRIX.md`). Live STRATO PHP `8.5` web SAPI/hosting checks remain **NOT RUN**. |
+| `SC-STD-001` AST audit | `nikic/php-parser v5.9.0`: **0 violations > 15 body lines**, **0 naming findings** across all changed/new callables; 14 untouched legacy callables > 15 lines inventoried separately |
+| Browser & route checks | Chrome `158.0.8127.37` (32 URLs, 9 widths `320`–`1440` px + 200% zoom: `0` overflows, `0` contrast failures, 3px focus, native `<details>`, EN↔NL switch) + Firefox `161.0`; 32-URL + 12 special-route smoke matrix and reconciled **139-file** synthetic deploy/interruption/rollback rehearsal green |
+| Independent review | **Pending** independent ChatGPT acceptance of R04 `SC-WEB-RELEASE-001-R04-Candidate.zip` and `SC-WEB-RELEASE-001-R04-Evidence.zip` |
 
 **Next actions (independent review, owner, and production gates only):**
 
-1. Independent ChatGPT acceptance of R02 `SC-WEB-RELEASE-001` candidate and evidence archives (`G01`).
-2. Final owner review of revised R02 bilingual copy + independent legal review of privacy statement & STRATO AVV/DPA (`G02`).
-3. Isolated PHP `8.2` / `8.3` compatibility verification + live STRATO PHP `8.5` web SAPI/extensions/SSH/atomic-switch/mail capability proof (`G03`, `G05`).
+1. Independent ChatGPT acceptance of R04 `SC-WEB-RELEASE-001` candidate and evidence archives (`G01`).
+2. Final owner review of revised bilingual copy + independent legal review of privacy statement & STRATO AVV/DPA (`G02`).
+3. Live STRATO PHP `8.5` web SAPI, extensions, private storage permissions, SSH/atomic-switch/barrier capability proof, and mail SPF/DKIM/DMARC verification (`G05`).
 4. Separate scoped grant for `SC-WEB-DEPLOY-001` workflow hardening (`F06` staged deployment/rollback + `F07` 32+22 smoke verifier, `G04`) after STRATO capability evidence.
 5. Manual checks in unavailable environments (**NOT RUN**): Safari (macOS/iOS), physical mobile/tablet devices, NVDA, and VoiceOver (`G06`).
 6. Explicit separate owner grants for `develop` integration (`G03`) and `main` production deployment (`G07`–`G09`, merging to `main` triggers `.github/workflows/deploy.yml`).
