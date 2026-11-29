@@ -100,20 +100,25 @@ final class MailPersistenceTest extends TestCase
         self::assertStringContainsString('uncertain', $logs[0]);
     }
 
-    public function testFileMailerShortWriteCleansUpTempFileAndLeavesNoPartialMessage(): void
+    public function testFileMailerWriteAndChmodFailuresCleanUpTempFileAndFailClosed(): void
     {
         $logs = [];
-        $mailer = (new FileMailer($this->tempDir . '/unsent', $this->formatter))->withHooks(
-            io: static fn (string $op, \Closure $fn): mixed => $op === 'write' ? 4 : $fn(),
-            logger: static function (string $m) use (&$logs): void { $logs[] = $m; },
-        );
+        foreach (['write', 'chmod', 'chmod_dir'] as $faultOp) {
+            $dir = $this->tempDir . '/unsent-' . $faultOp;
+            $mailer = (new FileMailer($dir, $this->formatter))->withHooks(
+                io: static fn (string $op, \Closure $fn): mixed => $op === $faultOp ? ($op === 'write' ? 4 : false) : $fn(),
+                logger: static function (string $m) use (&$logs): void { $logs[] = $m; },
+            );
+            self::assertSame(IMailer::FAILED, $mailer->send($this->sampleMessage()));
+            self::assertSame([], glob($dir . '/*') ?: []);
+        }
 
-        self::assertSame(IMailer::FAILED, $mailer->send($this->sampleMessage()));
-        self::assertSame([], array_diff(scandir($this->tempDir . '/unsent') ?: [], ['.', '..']));
         self::assertStringContainsString('write_failed', $logs[0]);
+        self::assertStringContainsString('chmod_failed', $logs[1]);
+        self::assertStringContainsString('directory_unavailable', $logs[2]);
     }
 
-    public function testStorageSecretCreatesValidHexKeyOnceAndRejectsMalformedKey(): void
+    public function testStorageSecretCreatesValidHexKeyOnceAndRejectsEmptyOrMalformedExistingKey(): void
     {
         $storage = new Storage($this->tempDir . '/private');
         $first = $storage->secret();
@@ -122,8 +127,86 @@ final class MailPersistenceTest extends TestCase
         self::assertTrue(ctype_xdigit($first));
         self::assertSame($first, $storage->secret());
 
-        file_put_contents($storage->path('app.key'), 'corrupt-short-key');
-        $this->expectException(RuntimeException::class);
-        $storage->secret();
+        foreach (['', 'corrupt-short-key', str_repeat('z', 64)] as $bad) {
+            file_put_contents($storage->path('app.key'), $bad);
+            self::assertTrue($this->secretThrows($storage));
+        }
+    }
+
+    public function testStorageSecretInterruptedWriteOrPermissionFailureLeavesNoKeyFile(): void
+    {
+        foreach (['write', 'flush', 'chmod', 'rename', 'chmod_lock'] as $faultOp) {
+            $dir = $this->tempDir . '/secret-' . $faultOp;
+            $storage = (new Storage($dir))->withHooks(
+                static fn (string $op, \Closure $fn): mixed => $op === $faultOp ? ($op === 'write' ? 4 : false) : $fn(),
+            );
+            self::assertTrue($this->secretThrows($storage));
+            self::assertFileDoesNotExist($dir . '/app.key');
+            self::assertSame([], glob($dir . '/.app.key-*.tmp') ?: []);
+        }
+    }
+
+    public function testStorageSecretConcurrentInitializationProducesOneConsistentKey(): void
+    {
+        $dir = $this->tempDir . '/concurrent-secret';
+        $secrets = $this->runParallelSecretWorkers($dir, 6);
+
+        self::assertCount(6, $secrets);
+        self::assertCount(1, array_unique($secrets));
+        self::assertSame(64, strlen($secrets[0]));
+        self::assertTrue(ctype_xdigit($secrets[0]));
+    }
+
+    private function secretThrows(Storage $storage): bool
+    {
+        try {
+            $storage->secret();
+
+            return false;
+        } catch (RuntimeException) {
+            return true;
+        }
+    }
+
+    /** @return list<string> */
+    private function runParallelSecretWorkers(string $dir, int $workers): array
+    {
+        $script = $this->tempDir . '/secret-worker.php';
+        $autoload = var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true);
+        file_put_contents($script, sprintf('<?php require %s; echo (new App\\Framework\\Storage(%s))->secret();', $autoload, var_export($dir, true)));
+        $procs = $this->spawnSecretWorkers($script, $workers);
+
+        return $this->collectSecretOutputs($procs);
+    }
+
+    /** @return list<array{0: resource, 1: array<int, resource>}> */
+    private function spawnSecretWorkers(string $script, int $workers): array
+    {
+        $procs = [];
+        for ($i = 0; $i < $workers; $i++) {
+            $pipes = [];
+            $proc = proc_open([PHP_BINARY, $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            self::assertIsResource($proc);
+            $procs[] = [$proc, $pipes];
+        }
+
+        return $procs;
+    }
+
+    /**
+     * @param list<array{0: resource, 1: array<int, resource>}> $procs
+     * @return list<string>
+     */
+    private function collectSecretOutputs(array $procs): array
+    {
+        $secrets = [];
+        foreach ($procs as [$proc, $pipes]) {
+            $secrets[] = trim((string) stream_get_contents($pipes[1]));
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($proc);
+        }
+
+        return $secrets;
     }
 }

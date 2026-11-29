@@ -1,6 +1,6 @@
 # Shiva Computers Website — STRATO Deployment Safety, Rollback & Integration Plan
 
-**Assignment:** `SC-WEB-RELEASE-001` revision 1.1 (planning & local synthetic rehearsal only).  
+**Assignment:** `SC-WEB-RELEASE-001` revision 1.1 / R02 remediation (planning & local synthetic rehearsal only; reconciled with `SC-WEB-DEPLOY-001 R01`).
 **Workflow protection:** `.github/workflows/deploy.yml` and `.github/workflows/tests.yml` are **protected** and were **not modified**. No remote writes, pushes, merges, CI triggers, SFTP connections, DNS changes or live STRATO actions were performed.
 
 ---
@@ -9,127 +9,84 @@
 
 ### F06 — In-Place SFTP Mirror Risk (`.github/workflows/deploy.yml:72-84`)
 - Current workflow runs seven sequential `lftp mirror --reverse --delete` commands (`config`, `data`, `translations`, `vendor`, `shiva-nav`, `src`, `public`) directly against `shivacomputers-live/`.
-- **Failure mode:** An interrupted SFTP session (network timeout, STRATO transient drop, or partial upload) leaves mixed release code across directories while serving live HTTP traffic.
+- **Failure mode:** An interrupted SFTP session leaves mixed release code across directories while serving live HTTP traffic, lacks verified pre-release backups, lacks rollback, and lacks stale-run activation checks.
 - **Preserved safeguards (must keep):** Known STRATO SSH host-key fingerprint check (`SHA256:1gx2w8Rtv3wCgi7Jh8myf/KVd72cRQbow03UP8P095Q`), `StrictHostKeyChecking=yes`, `STRATO_SFTP_PASSWORD` in GitHub Secrets, `concurrency: deploy-production`, and exclusion of `storage/` from mirroring.
 
 ### F07 — Incomplete Live Smoke Checks (`.github/workflows/deploy.yml:86-103`)
-- Current workflow verifies only 8 HTTP status codes (`/en`, `/nl`, `/en/services`, `/en/remote-support`, `/en/contact`, `/config/app.php`, `/sitemap.xml`, `/robots.txt`).
-- It does **not** verify any of the 18 new division routes, `/nl/*` equivalents, `/` or `/help`/`/hulp` redirects, trailing-slash 301s, `/storage/app.key` 404, canonical/hreflang integrity, or security headers.
+- Current workflow verifies only 8 HTTP status codes, omitting 18 new division routes, `/nl/*` equivalents, redirects, trailing-slash 301s, asset manifest hashes, private-path probes (`/storage/app.key`, `/vendor/autoload.php`, `/src/...`, `/data/...`, `/translations/...`, `/.git/HEAD`, `/composer.lock`), canonical/hreflang integrity, and security headers.
 
 ---
 
-## 2. STRATO Hosting Prerequisites Checklist (`SC-REL-DP01` — Unverified Gate)
+## 2. STRATO Hosting Prerequisites Checklist (`SC-REL-DP01` — Partially Confirmed, Runtime/Deploy Capabilities Open)
 
-Account-specific STRATO Web Power Advance capabilities are **unverified** until the owner supplies live hosting evidence. **Do not deploy until every row below is confirmed:**
+Reconciled with owner hosting evidence (28 November 2026). **Confirmed panel settings do NOT prove unverified runtime or deployment capabilities.**
 
 | Prerequisite | Requirement | Status |
 |---|---|---|
-| PHP runtime | PHP `>= 8.2` active on `shivacomputers.nl` | **Unverified (Owner Gate)** |
-| Required extensions | `dom`, `mbstring`, `openssl`, `json`, `simplexml`, `xmlwriter`, `filter`, `hash` | **Unverified (Owner Gate)** |
-| Document root | Domain mapped strictly to `shivacomputers-live/public/` | **Unverified (Owner Gate)** |
-| Private isolation | `/config/app.php`, `/storage/app.key`, `/vendor/autoload.php`, `/src/...` return HTTP 404/403 from public web | **Unverified (Owner Gate)** |
-| Rewrite & headers | Apache `mod_rewrite` enabled (`public/.htaccess` active) and `mod_headers` verified | **Unverified (Owner Gate)** |
-| HTTPS / TLS | Valid HTTPS certificate and canonical `https://shivacomputers.nl` redirect | **Unverified (Owner Gate)** |
-| Storage permissions | `shivacomputers-live/storage/` outside `public/`, writable by PHP, `0700` dir / `0600` files where supported | **Unverified (Owner Gate)** |
-| SFTP / SSH shell | Confirm whether STRATO account permits atomic directory rename / symlink switch over SFTP/SSH (determines §3.3 strategy) | **Unverified (Owner Gate)** |
-| Mail transport | Confirm PHP `mail()` envelope sender `website@shivacomputers.nl` SPF/DKIM/DMARC alignment on STRATO | **Unverified (Owner Gate)** |
+| **Document root (H01)** | `shivacomputers.nl` mapped to `public/` only (incl. `www`) | **Owner-confirmed configured**; live private-path isolation still requires authorized verification |
+| **SSL & HTTPS (H03)** | Wildcard SSL certificate and HTTP→HTTPS redirects active | **Owner-confirmed configured**; live cert/header/no-loop probe still pending (`F07-X22`) |
+| **Backups (H06)** | STRATO backups / BackupControl available | **Owner-confirmed available**; supplements, does not replace, independently encrypted pre-deploy backup & restore rehearsal |
+| **SFTP / SSH availability (H05)** | SFTP/SSH access available on package | **Owner-confirmed available**; **SSH shell vs SFTP-only, restricted root, remote hashing, same-filesystem atomic pointer/symlink semantics, and independent barrier capability remain UNVERIFIED** |
+| **PHP version & extensions (H02)** | Owner selected **PHP 8.5** in STRATO as modernization target | **PHP 8.5 selected by owner**; **actual web SAPI version, required extensions (`dom`, `mbstring`, `openssl`, `json`, `simplexml`, `xmlwriter`, `filter`, `hash`), and compatibility matrix (PHP 8.2 / 8.3 / 8.5) remain UNVERIFIED** |
+| **Private storage isolation (H04)** | Persistent private `storage/` outside all served roots (`0700`/`0600`), no symlink under `public/` | **Unverified on live STRATO (Open Gate)** |
+| **Mail transport & forwarding (H07)** | `website@shivacomputers.nl` sender, SPF/DKIM/DMARC, authorized test delivery | **Unverified; business email forwarding partially operational and deferred (untouched)** |
+| **AVV / DPA (H08)** | STRATO GDPR processing agreement & processor list | **Unverified (Open Gate)** |
+| **GitHub protection (H09)** | Protected production environment, confirmed reviewer controls, branch rules, main-only manual dispatch guard | **Unverified (Open Gate)** |
 
 ---
 
-## 3. Safe Release, Manifest, Backup, Interruption Recovery & Rollback Design (`SC-REL-DP02`, `DP03`, `DP05`)
+## 3. Safe Release, Activation Options, Backup & Rollback Design (`SC-WEB-DEPLOY-001 R01` Alignment)
 
-### 3.1 Versioned Release Manifest
-Before any approved release upload:
-1. Build production artifacts from the exact owner-approved commit (`composer install --no-dev --optimize-autoloader --no-interaction --no-scripts` from locked `composer.lock`).
-2. Generate `RELEASE-MANIFEST.sha256` covering every deployable file under `config/`, `data/`, `public/`, `shiva-nav/`, `src/`, `translations/`, and `vendor/` (excluding `storage/`).
-3. Record release ID, exact Git commit SHA, Git tree SHA, and timestamp alongside the manifest in an owner-retained release archive outside the public directory.
+*This section aligns with `SC-WEB-DEPLOY-001 R01` (conditional final specification, NOT YET AUTHORIZED): sequential directory renames are NOT atomic, a maintenance barrier inside a mirrored directory is NOT safe, and persistent live storage hashes are NOT expected to remain static across legitimate concurrent writes.*
 
-### 3.2 Pre-Deploy Backup & `storage/` Preservation
-1. **Owner-executed pre-deploy backup (before touching live files):** Download a timestamped read-only backup of both:
-   - The current live application tree (`shivacomputers-live/{config,data,public,shiva-nav,src,translations,vendor}`), and
-   - Private runtime storage (`shivacomputers-live/storage/`, containing `app.key`, `ratelimit.json`, and any `unsent/*.json`).
-2. Compute and record `BACKUP-MANIFEST.sha256` locally; never commit `storage/` backups to Git or public archives.
-3. Never include `storage/` in any `mirror --delete` command.
+### 3.1 Immutable Artifact & Pre-Release Backup (`DEP-D02`, `DEP-D04`, `DEP-D09`)
+1. Build once from the independently accepted merge-tree and locked `composer.lock` (`composer install --no-dev --optimize-autoloader --no-interaction --no-scripts`). Record commit SHA, tree SHA, artifact digest, and per-file SHA-256 manifest including dotfiles (excluding `.git/`, `tests/`, `storage/`, secrets).
+2. Capture separately: (a) current live app inventory (`vendor` + dotfiles) and domain mapping, and (b) consistent private `storage/` snapshot via authorized quiescence/snapshot. Encrypt backups locally with an independently protected key (never in GitHub/public archives), verify digests, and rehearse isolated restore.
 
-### 3.3 Safe Switch / Maintenance Fallback (Future `deploy.yml` Amendment Proposal)
-Under a **separate future workflow grant** (outside `SC-WEB-RELEASE-001` scope):
-- **Preferred (if STRATO SFTP/SSH permits directory rename or symlink switch):** Upload the full candidate into a sibling staging directory (`shivacomputers-releases/<commit-sha>/`), verify file counts and checksums, link/point `storage/` to persistent `shivacomputers-shared/storage/`, and atomically swap the active pointer/directory name.
-- **Fallback (if STRATO only allows in-place directory writes to `shivacomputers-live/`):**
-  1. Upload a lightweight static maintenance page (`public/maintenance.html` + temporary `.htaccess` 503 rule with `Retry-After: 300`) first so visitors never hit half-updated PHP code.
-  2. Mirror `config`, `data`, `translations`, `vendor`, `shiva-nav`, `src`, and `public` (preserving `storage/`).
-  3. Verify remote file inventory against `RELEASE-MANIFEST.sha256`.
-  4. Remove the maintenance rule and run the full §4 smoke matrix.
+### 3.2 Staged Upload & Activation Mechanism (`DEP-D05`–`D08`, `DEP-D14`, `DEP-D15`)
+Upload strictly to a unique sibling staging directory (never directly into live), validate remote inventory/hashes/permissions including hidden files, verify staging is inaccessible publicly, and confirm no newer release superseded this run before activation. Choose **one** proven option after account-capability evidence:
+- **Option A (preferred):** Single verified atomic active pointer replacement on the same filesystem, with demonstrated Apache/PHP include resolution, OPcache serving the new release, and stable external shared `storage/`.
+- **Option B:** Provider document-root switch **only if** consistency is demonstrated or protected by an independently persistent maintenance barrier.
+- **Option C:** Verified independent maintenance barrier **outside** the mirrored directory (tested to return `503` + `Retry-After` on all routes and block direct PHP execution) during staged replacement under owner-approved downtime.
+- **Stop rule:** If no safe option is proven for the STRATO account, **STOP** — never mirror live without an independent barrier.
 
-### 3.4 Interruption Recovery Procedure
-If an upload fails or times out mid-transfer:
-1. **Stop** — do not guess whether live files are consistent.
-2. Keep maintenance 503 active (if using in-place fallback) or leave active symlink on the previous release (if using staged switch).
-3. Compare remote manifest against baseline vs candidate; if partial/inconsistent, restore the exact pre-deploy backup tree while leaving `storage/` untouched.
-4. Re-verify `BACKUP-MANIFEST.sha256` and confirm `storage/` SHA-256 hashes match pre-deploy values.
-
-### 3.5 Rollback Procedure
-1. **Immediate server rollback (if live failure occurs):** Switch symlink back to previous release directory OR re-upload verified pre-deploy backup tree over SFTP without touching `storage/`.
-2. **Repository rollback (to keep `main` consistent with live):** Under explicit owner approval, push a clean `git revert` commit (or fast-forward to approved previous commit) on `main`, verify tests pass, and confirm the full smoke matrix.
-3. Verify restored file hashes match `BACKUP-MANIFEST.sha256` and `storage/` remains intact.
+### 3.3 Rollback & Storage Preservation (`DEP-D10`–`D12`)
+- **Rollback triggers:** Uncertain activation, private-path exposure, TLS failure, any mandatory F07 smoke failure, persistent contact failure, wrong release, or missing file.
+- **Application-only rollback:** Reactivate the previous verified application release while **preserving shared live `storage/`** (never overwrite newer legitimate fallback messages or rate-limit state with a stale backup snapshot). If rollback fails, maintain the independent 503 barrier and escalate.
+- **Git reconciliation:** Reconcile `main` separately via an authorized revert PR after assessing auto-deploy behavior (no force push or direct reset).
 
 ---
 
 ## 4. Complete Route & Security Smoke Matrix (`SC-REL-DP04`, `F07`)
 
-Verified locally against the `SC-WEB-RELEASE-001` candidate (`route-smoke-matrix.json`):
-
-- **All 32 canonical sitemap URLs (`16 EN + 16 NL`):** Every URL returned **HTTP 200**, exact `<link rel="canonical">` matching `https://shivacomputers.nl<path>`, reciprocal `hreflang="en"`, `hreflang="nl"`, and `hreflang="x-default"`, and security headers from `SecurityHeadersMiddleware`.
-- **12 special & negative route probes:**
-  - `GET /` → `302 Location: /en`
-  - `GET /help` → `302 Location: /en/remote-support`, `Cache-Control: no-store`
-  - `GET /hulp` → `302 Location: /nl/remote-support`, `Cache-Control: no-store`
-  - `GET /en/` → `301 Location: /en`
-  - `GET /nl/services/` → `301 Location: /nl/services`
-  - `GET /en/nonexistent-smoke-route` → `404` (`noindex`, no canonical)
-  - `GET /fr/about` → `404` (`noindex`, no canonical)
-  - `POST /en/about` → `405`, `Allow: GET, HEAD`
-  - `GET /config/app.php` → `404` (private config non-exposed)
-  - `GET /storage/app.key` → `404` (private storage non-exposed)
-  - `GET /robots.txt` → `200` (contains `Sitemap: https://shivacomputers.nl/sitemap.xml`)
-  - `GET /sitemap.xml` → `200` (exact 32 canonical URLs, no redirects or placeholders)
-- **Compatibility Option A retained:** `/en/services` and `/nl/services` remain HTTP 200 and indexed; Option B (301 redirect + `deploy.yml` update) remains deferred to a separate grant.
+Local candidate verification (`raw/route-smoke-matrix.json`) covers all **32 canonical URLs** (`16 EN + 16 NL`: HTTP 200, exact canonical, reciprocal `en`/`nl`/`x-default` hreflang, security headers) and special/private probes (`/`, `/help`, `/hulp`, trailing slashes, 404s, 405, `/robots.txt`, `/sitemap.xml`, `/config/app.php` 404, `/storage/app.key` 404).
+For live production (`SC-WEB-DEPLOY-001`), `F07-SMOKE.md` expands the contract to **32 canonical + 22 special probes** (`CANONICAL-32.csv` + `SPECIAL-PROBES.csv`, including `/vendor/autoload.php`, `/src/Framework/Storage.php`, `/data/projects.php`, `/translations/en.php`, `/.git/HEAD`, `/composer.lock`, asset digest checks, and HTTP→HTTPS `F07-X22`), using TLS verification, bounded timeouts/response sizes, status-only logging for private paths, and no unauthorized POST.
 
 ---
 
-## 5. Local Synthetic Deployment Rehearsal Results (`SC-REL-DP02`, `DP03`, `DP05`)
+## 5. Local Synthetic Deployment Rehearsal (`SC-REL-DP02`, `DP03`, `DP05`)
 
-Executed entirely locally inside a disposable directory (`sc-web-release-001/rehearsal/`) exporting baseline `main` (`9e18f6ac...`, 116 files) and the local `SC-WEB-RELEASE-001` candidate (with synthetic private `storage/app.key`, `storage/ratelimit.json`, and `storage/unsent/2026-11-28-synthetic.json`):
+Executed locally in a disposable directory (`sc-web-release-001/rehearsal/`) using baseline `main` (`9e18f6ac...`) and the local R02 candidate with synthetic private `storage/`:
+- Pre-deploy backup & SHA-256 verification: **PASS**
+- Simulated mid-transfer interruption detection & recovery to exact baseline with `storage/` intact: **PASS**
+- Clean candidate staging/deploy & full rollback to baseline `main` with `storage/` preserved: **PASS**
 
-| Rehearsal Step | Observed Result |
-|---|---|
-| Pre-deploy backup & SHA-256 verification (app + `storage/`) | **PASS** (100% hash match) |
-| Simulated interrupted deploy (stopped after 68 files mid-copy) | **PASS** (manifest mismatch immediately detected; `storage/` untouched) |
-| Recovery from interrupted deploy back to pre-deploy backup | **PASS** (exact baseline manifest restored; `storage/` byte-identical) |
-| Clean synthetic candidate deployment (preserving `storage/`) | **PASS** (100% candidate manifest hash match; `storage/` byte-identical) |
-| Full rollback from candidate back to baseline `main` | **PASS** (exact baseline manifest restored; `storage/` byte-identical) |
-
-*Note: Local synthetic simulation proves procedure integrity only; it does NOT verify STRATO live hosting permissions or SFTP behavior.*
+*Local rehearsal validates procedure mechanics only; live STRATO switch semantics remain unverified.*
 
 ---
 
-## 6. Branch Integration Plan (`develop` → `main` — Planning Only, `SC-REL-DP06`)
+## 6. Separate `SC-WEB-DEPLOY-001` Bounded Proposal (NOT AUTHORIZED)
 
-**No branch mutation, merge, rebase, push, PR or CI trigger was executed.**
+Per `Owner-Reference/Deployment-Planning/SCOPE.json` (`status: conditional; not authorized`), deployment workflow hardening is a **separate future assignment** bound to the independently accepted R02 successor:
+- **Modify-only (2):** `.github/workflows/deploy.yml`, `docs/STRATO-DEPLOYMENT-SAFETY.md`
+- **Create-only (3):** `scripts/verify-production-smoke.py`, `scripts/production-smoke-contract.json`, `docs/PRODUCTION-RELEASE-RUNBOOK.md`
+- **Excluded / protected:** `.github/workflows/tests.yml`, all PHP application source/config/storage, sibling repositories, and SDM.
+- Full ready-to-review implementation proposal (`F06` workflow amendment + `F07` 32+22 smoke verifier contract + `DEP-D01..G04` readiness map) is delivered in `SC-WEB-RELEASE-001-Evidence.zip` (`10-SC-WEB-DEPLOY-001-PROPOSAL.md`). **No `deploy.yml` edit or `SC-WEB-DEPLOY-001` implementation was executed.**
 
-### Current Topology
-- `origin/main`: `9e18f6ac194a3e43205b2c243c821d5430cdfba0` (tree `03a9286ccf9ca4937adfec2bd7005f9768fe33c6`, 116 files)
-- `origin/develop`: `ff90aafe4af6da1db46dcf95e00f4b4504f2df34` (tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`, 133 files)
-- Common ancestor (`merge-base`): `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` (identical tree to `main`, `4 ahead / 11 behind`)
+---
 
-### Proposed Integration Sequence (Only After Independent Acceptance & Explicit Owner Grant)
-1. **Stage 1 — Integrate `SC-WEB-RELEASE-001` into `develop` (non-deploying):**
-   - Create feature branch `feature/sc-web-release-001` from `develop` (`ff90aafe...`), apply the accepted candidate commit(s), open PR to `develop`, confirm GitHub Actions `Tests` workflow passes on PHP 8.2, and merge to `develop` without touching `main`.
-2. **Stage 2 — Close all Owner & Production Gates:**
-   - Complete `docs/CONTENT-APPROVAL.md` owner sign-off (copy, portfolio rights, legal/privacy) and record the approved commit in `config/app.php` under a tiny approval commit if desired.
-   - Complete manual Safari, physical mobile device, NVDA, and VoiceOver checks.
-   - Complete §2 STRATO hosting checklist and take the §3.2 pre-deploy backup.
-   - Optionally execute a separate workflow-hardening grant for `deploy.yml` (`F06`/`F07`) *before* deploying the redesign.
-3. **Stage 3 — Explicit Production Deployment Grant (`develop` → `main`):**
-   - **Warning:** Merging or pushing to `main` automatically triggers `.github/workflows/deploy.yml` to STRATO.
-   - Because `main` (`9e18f6ac`) and `merge-base` (`f5eff3cf`) have identical trees (`03a9286c`), a standard non-force merge PR (`develop` → `main`) preserves full Git history without rebasing or rewriting commits, and produces the exact candidate tree.
-   - Immediately after deployment, run the full 32-URL + special-routes smoke matrix (§4) and one owner-approved live contact-form delivery test.
+## 7. Non-Mutating Branch Integration Plan (`develop` → `main`, `SC-REL-DP06`)
+
+1. **Stage 1 (after R02 independent acceptance & explicit grant):** Integrate accepted R02 candidate into `develop` (non-deploying); verify GitHub Actions `Tests` workflow passes on PHP 8.2 plus separately authorized PHP 8.3/8.5 compatibility verification.
+2. **Stage 2 (separate grants):** Close G02 (final revised-copy & legal review), G04 (`SC-WEB-DEPLOY-001` workflow hardening after STRATO capability evidence), G05 (encrypted backup/restore rehearsal & GitHub environment protection), and G06 (manual Safari/mobile/NVDA/VoiceOver checks).
+3. **Stage 3 (explicit production grant G07):** Merge `develop` → `main` without rebasing or rewriting history (`main` and `merge-base` share identical tree `03a9286c`), execute authorized F07 32+22 smoke checks and one separately approved live contact-form receipt test (G08).

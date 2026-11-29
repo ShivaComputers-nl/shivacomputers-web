@@ -116,15 +116,27 @@ final class ContactReliabilityTest extends TestCase
         self::assertStringNotContainsString("\nBcc:", $saved);
     }
 
-    public function testCorruptRateLimiterFileReturns503AndBlocksDelivery(): void
+    public function testCorruptAndEmptyExistingRateLimiterFilesReturn503AndBlockDelivery(): void
     {
         (new Storage($this->isolatedStorage))->secret();
-        file_put_contents($this->isolatedStorage . '/rate-limit.json', '{corrupt');
-        $response = $this->handle(new Request('POST', '/en/contact', $this->validPost(), ip: '198.51.100.5'));
-
-        self::assertSame(503, $response->status);
-        self::assertStringContainsString('temporarily unavailable', $response->body);
+        foreach (['{corrupt', ''] as $badPayload) {
+            file_put_contents($this->isolatedStorage . '/rate-limit.json', $badPayload);
+            $response = $this->handle(new Request('POST', '/en/contact', $this->validPost(), ip: '198.51.100.5'));
+            self::assertSame(503, $response->status);
+            self::assertStringContainsString('temporarily unavailable', $response->body);
+        }
         self::assertCount(0, glob($this->isolatedStorage . '/unsent/*.txt') ?: []);
+    }
+
+    public function testBilingualAcceptedHeadingsAndRemoteEnquiriesCopyRenderTruthfully(): void
+    {
+        $enSent = $this->handle(new Request('GET', '/en/contact', query: ['sent' => '1']));
+        $nlSent = $this->handle(new Request('GET', '/nl/contact', query: ['sent' => '1']));
+        $enRemote = $this->handle(new Request('GET', '/en/remote-support'));
+
+        self::assertStringContainsString('Thank you. Your message has been accepted for delivery.', $enSent->body);
+        self::assertStringContainsString('Bedankt. Uw bericht is geaccepteerd voor verzending.', $nlSent->body);
+        self::assertStringNotContainsString('six-digit code', $enRemote->body);
     }
 
     public function testSixthSubmissionWithinWindowReturns429AndBlocksDelivery(): void

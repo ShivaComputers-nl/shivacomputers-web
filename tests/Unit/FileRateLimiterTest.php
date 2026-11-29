@@ -86,7 +86,7 @@ final class FileRateLimiterTest extends TestCase
         self::assertStringNotContainsString('198.51.100.14', $logs[0]);
     }
 
-    public function testExclusiveLockFailureFailsClosedWithoutMutatingFile(): void
+    public function testExclusiveLockFailureFailsClosedWithoutCreatingOrMutatingState(): void
     {
         $file = $this->tempDir . '/rl.json';
         $logs = [];
@@ -96,37 +96,54 @@ final class FileRateLimiterTest extends TestCase
         );
 
         self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.15'));
-        self::assertSame('', (string) file_get_contents($file));
+        self::assertFileDoesNotExist($file);
         self::assertStringContainsString('lock_failed', $logs[0]);
     }
 
-    public function testCorruptJsonAndReadFailureFailClosedWithoutResettingState(): void
+    public function testExistingEmptyAndCorruptFilesFailClosedWithoutResettingState(): void
     {
-        $file = $this->tempDir . '/corrupt.json';
-        file_put_contents($file, '{not-valid-json');
+        $emptyFile = $this->tempDir . '/empty.json';
+        $corruptFile = $this->tempDir . '/corrupt.json';
+        file_put_contents($emptyFile, '');
+        file_put_contents($corruptFile, '{not-valid-json');
         $logs = [];
-        $limiter = (new FileRateLimiter($file, $this->secret))
-            ->withHooks(logger: static function (string $m) use (&$logs): void { $logs[] = $m; });
+        $logger = static function (string $m) use (&$logs): void { $logs[] = $m; };
 
-        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.16'));
-        self::assertSame('{not-valid-json', (string) file_get_contents($file));
-        self::assertStringContainsString('corrupt_json', $logs[0]);
+        self::assertSame(IRateLimiter::UNAVAILABLE, (new FileRateLimiter($emptyFile, $this->secret))->withHooks(logger: $logger)->attempt('198.51.100.16'));
+        self::assertSame(IRateLimiter::UNAVAILABLE, (new FileRateLimiter($corruptFile, $this->secret))->withHooks(logger: $logger)->attempt('198.51.100.16'));
+        self::assertSame('{not-valid-json', (string) file_get_contents($corruptFile));
+        self::assertStringContainsString('empty_existing_file', $logs[0]);
+        self::assertStringContainsString('corrupt_json', $logs[1]);
     }
 
-    public function testShortWriteAndFlushFailuresReturnUnavailable(): void
+    public function testInterruptedPersistencePreservesCommittedQuotaForSubsequentRequests(): void
     {
-        $file = $this->tempDir . '/write.json';
-        $shortWrite = (new FileRateLimiter($file, $this->secret))->withHooks(
-            io: static fn (string $op, \Closure $fn): mixed => $op === 'write' ? 2 : $fn(),
-            logger: static function (string $m): void {},
-        );
-        $flushFail = (new FileRateLimiter($this->tempDir . '/flush.json', $this->secret))->withHooks(
-            io: static fn (string $op, \Closure $fn): mixed => $op === 'flush' ? false : $fn(),
-            logger: static function (string $m): void {},
+        $file = $this->tempDir . '/crash-safe.json';
+        $base = (new FileRateLimiter($file, $this->secret, 2, 3600))->withHooks(clock: static fn (): int => 30_000);
+        self::assertSame(IRateLimiter::ALLOWED, $base->attempt('198.51.100.17'));
+        $committedBefore = (string) file_get_contents($file);
+
+        foreach (['write', 'flush', 'chmod', 'rename'] as $faultOp) {
+            $faulty = $this->limiterWithFault($file, $faultOp, 30_000);
+            self::assertSame(IRateLimiter::UNAVAILABLE, $faulty->attempt('198.51.100.17'));
+            self::assertSame($committedBefore, (string) file_get_contents($file));
+        }
+
+        self::assertSame([], glob($this->tempDir . '/.ratelimit-*.tmp') ?: []);
+        self::assertSame(IRateLimiter::ALLOWED, $base->attempt('198.51.100.17'));
+        self::assertSame(IRateLimiter::LIMITED, $base->attempt('198.51.100.17'));
+    }
+
+    public function testLockChmodFailureFailsClosedAndLogsSanitizedReason(): void
+    {
+        $logs = [];
+        $limiter = (new FileRateLimiter($this->tempDir . '/perm.json', $this->secret))->withHooks(
+            io: static fn (string $op, \Closure $fn): mixed => $op === 'chmod_lock' ? false : $fn(),
+            logger: static function (string $m) use (&$logs): void { $logs[] = $m; },
         );
 
-        self::assertSame(IRateLimiter::UNAVAILABLE, $shortWrite->attempt('198.51.100.17'));
-        self::assertSame(IRateLimiter::UNAVAILABLE, $flushFail->attempt('198.51.100.17'));
+        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        self::assertStringContainsString('chmod_lock_failed', $logs[0]);
     }
 
     public function testParallelProcessesNeverExceedConfiguredQuota(): void
@@ -139,6 +156,15 @@ final class FileRateLimiterTest extends TestCase
         self::assertSame(3, count(array_keys($outcomes, IRateLimiter::LIMITED, true)));
         self::assertSame(0, count(array_keys($outcomes, IRateLimiter::UNAVAILABLE, true)));
         self::assertCount(5, array_values($decoded)[0]);
+    }
+
+    private function limiterWithFault(string $file, string $faultOp, int $now): FileRateLimiter
+    {
+        return (new FileRateLimiter($file, $this->secret, 2, 3600))->withHooks(
+            clock: static fn (): int => $now,
+            io: static fn (string $op, \Closure $fn): mixed => $op === $faultOp ? ($op === 'write' ? 2 : false) : $fn(),
+            logger: static function (string $m): void {},
+        );
     }
 
     /** @return list<string> */

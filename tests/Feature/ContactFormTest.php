@@ -85,7 +85,7 @@ final class ContactFormTest extends TestCase
         $sent = $this->send(new Request('GET', '/en/contact', query: ['sent' => '1']));
         $stored = $this->send(new Request('GET', '/en/contact', query: ['stored' => '1']));
 
-        self::assertStringContainsString('Thank you, your message has been sent.', $sent->body);
+        self::assertStringContainsString('Thank you. Your message has been accepted for delivery.', $sent->body);
         self::assertStringNotContainsString('<form class="contact-form"', $sent->body);
         self::assertStringContainsString('Your message has been saved for follow-up.', $stored->body);
         self::assertStringContainsString('form-alert--warning', $stored->body);

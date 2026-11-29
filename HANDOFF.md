@@ -1,28 +1,31 @@
 # Shiva Computers — Continuation checkpoint
 
-**Checkpoint SC-WEB-RELEASE-001 (28 November 2026).** Bounded local remediation, verification, and release preparation completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`). The redesign and `SC-WEB-RELEASE-001` candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production remain unchanged. No GitHub writes, pushes, PRs, merges, CI triggers, or STRATO modifications were performed. Historical *SC-WEB-R02* and *P01* sections below are preserved as provenance.
+**Checkpoint SC-WEB-RELEASE-001 R02 (28 November 2026).** Bounded local remediation, R02 independent-review fixes, `OD-01`–`OD-07` owner-decision reconciliation, `SC-WEB-DEPLOY-001` preparation proposal, and `SC-STD-001`/`SC-STD-002` enforcement completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`). The redesign and R02 candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and STRATO production remain unchanged. No GitHub writes, pushes, PRs, merges, CI triggers, workflow edits, or STRATO modifications were performed. Historical *SC-WEB-R02* and *P01* sections below are preserved as provenance.
 
-## Current checkpoint (`SC-WEB-RELEASE-001` revision 1.1)
+## Current checkpoint (`SC-WEB-RELEASE-001` R02 remediation)
 
 | Item | State |
 |---|---|
 | Baseline `develop` | `ff90aafe4af6da1db46dcf95e00f4b4504f2df34` (tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`, 133 tracked files) |
 | Production `main` | `9e18f6ac194a3e43205b2c243c821d5430cdfba0` (tree `03a9286ccf9ca4937adfec2bd7005f9768fe33c6`, 116 tracked files) — unchanged |
-| Scope compliance | Within `SCOPE.json` bounds (`<= 33` modify-only, `6` create-only, `100/100` protected baseline files byte-identical, `composer.lock` unchanged) |
-| R03–R06 remediation | `F01`–`F05` fixed in source/config/views/translations; `F06`–`F07` documented and rehearsed locally (workflows protected); `shiva-nav/README.md` banner refreshed; `data/projects.php` indentation normalized |
-| Fresh local PHPUnit | **234 tests, 1,636 assertions, 0 failures, 0 errors, 0 skipped** (PHP 8.5.1, locked PHPUnit 11.5.57, isolated `STORAGE_PATH`, `MAIL_TRANSPORT=file`; includes fault-injection and 8-process parallel concurrency tests) |
-| `SC-STD-001` AST audit | `nikic/php-parser v5.9.0`: **171 changed/new callables**, **0 violations > 15 body lines**, **0 naming findings**, 3 advisory 13–14 line methods; 14 untouched legacy callables > 15 lines inventoried separately in evidence archive |
-| Browser & route checks | Chrome `158.0.8127.37` (32 URLs, 9 widths `320`–`1440` px + 200% zoom: `0` overflows, `0` contrast failures, `minContrastNormal >= 5.11:1`, visible 3px focus, native `<details>`, EN↔NL switch) + Firefox `161.0` headless renders; 32-URL + 12 special-route smoke matrix green; synthetic deploy/interruption/rollback rehearsal green |
-| Independent review | **Pending** independent ChatGPT review of `SC-WEB-RELEASE-001-Candidate.zip` and `SC-WEB-RELEASE-001-Evidence.zip` |
+| Superseded prior candidate | `2e31db50942afbb44dd82680522702c8705d891a` (tree `72921fbf48169bbc502995b5728e7e0ab92cdd05`) |
+| Scope compliance | Strictly within original R1.1 `SCOPE.json` (`28/33` modify-only, `6/6` create-only, `100/100` protected baseline files byte-identical, `composer.lock` unchanged, `.github/workflows/deploy.yml` untouched) |
+| Priority 1 (R02 fixes) | Crash-consistent temp+rename `FileRateLimiter` (preserving committed quota across faults), empty-existing-file fail-closed check, checked `chmod(0600)`/`chmod(0700)` across `FileRateLimiter`/`FileMailer`/`Storage`, lock-serialized atomic `Storage::secret()` initialization, valid sanitized JUnit XML, exact raw Git blob-byte Candidate export |
+| Priority 2 (`OD-01`–`OD-07`) | All 5 portfolio publication rights confirmed by owner (`OD-01`), confirmed business facts (`OD-03A`–`E`), truthful service/enquiries-only Remote copy (`OD-04`), exact EN/NL accepted-for-delivery headings (`OD-05`), revised bilingual privacy & retention draft (`OD-06`/`OD-07`), PHP 8.5 target & confirmed STRATO panel settings recorded (unverified capabilities kept open; email forwarding deferred) |
+| Priority 3 (`SC-WEB-DEPLOY-001`) | Bounded 5-path `F06`/`F07` implementation proposal prepared in `SC-WEB-RELEASE-001-Evidence.zip` (`10-SC-WEB-DEPLOY-001-PROPOSAL.md`) without modifying `deploy.yml` |
+| Fresh local PHPUnit | **238 tests, 1,688 assertions, 0 failures, 0 errors, 0 skipped** (PHP `8.5.1`, locked PHPUnit `11.5.57`, isolated `STORAGE_PATH`, `MAIL_TRANSPORT=file`; includes interrupted-write, permission, empty-file, and parallel multi-process rate-limit & secret-init tests). **PHP 8.2 / 8.3 & live STRATO PHP 8.5 remain NOT RUN / open gates.** |
+| `SC-STD-001` AST audit | `nikic/php-parser v5.9.0`: **211 changed/new callables**, **0 violations > 15 body lines**, **0 naming findings**, 6 advisory 13–14 line methods; 14 untouched legacy callables > 15 lines inventoried separately |
+| Browser & route checks | Chrome `158.0.8127.37` (32 URLs, 9 widths `320`–`1440` px + 200% zoom: `0` overflows, `0` contrast failures, visible 3px focus, native `<details>`, EN↔NL switch) + Firefox `161.0` headless renders; 32-URL + 12 special-route smoke matrix green; synthetic deploy/interruption/rollback rehearsal green |
+| Independent review | **Pending** independent ChatGPT acceptance of revised R02 `SC-WEB-RELEASE-001-Candidate.zip` and `SC-WEB-RELEASE-001-Evidence.zip` |
 
 **Next actions (independent review, owner, and production gates only):**
 
-1. Independent ChatGPT review and acceptance of `SC-WEB-RELEASE-001` candidate and evidence archives.
-2. Owner sign-off on bilingual EN/NL copy, portfolio image/teammate rights, and legal/privacy register (`docs/CONTENT-APPROVAL.md`).
-3. Manual checks in unavailable environments (**NOT RUN**): Safari (macOS/iOS), physical mobile/tablet devices, NVDA, and VoiceOver screen readers.
-4. Live STRATO verification (**NOT RUN**): PHP `>= 8.2` & extensions, `public/` document root, HTTPS, `storage/` outside web root, pre-deploy backup, and one owner-approved contact-form test message (`docs/STRATO-DEPLOYMENT-SAFETY.md`).
-5. Explicit owner grants for: (a) merging `SC-WEB-RELEASE-001` into `develop`, and (b) separately merging `develop` into `main` (which triggers `.github/workflows/deploy.yml`).
-6. Separate future scoped grants (deferred): `deploy.yml` staging/smoke-check hardening (`F06`/`F07`), Option B (`/services` 301), `shiva-nav 2.0.0` rollout to `shiva-assist-site` / `shiva-rescue-site`, portfolio `<h2>` heading fix (`A01` in protected template), and optional `Origin`/`Sec-Fetch-Site` check in protected `Request.php`.
+1. Independent ChatGPT acceptance of R02 `SC-WEB-RELEASE-001` candidate and evidence archives (`G01`).
+2. Final owner review of revised R02 bilingual copy + independent legal review of privacy statement & STRATO AVV/DPA (`G02`).
+3. Isolated PHP `8.2` / `8.3` compatibility verification + live STRATO PHP `8.5` web SAPI/extensions/SSH/atomic-switch/mail capability proof (`G03`, `G05`).
+4. Separate scoped grant for `SC-WEB-DEPLOY-001` workflow hardening (`F06` staged deployment/rollback + `F07` 32+22 smoke verifier, `G04`) after STRATO capability evidence.
+5. Manual checks in unavailable environments (**NOT RUN**): Safari (macOS/iOS), physical mobile/tablet devices, NVDA, and VoiceOver (`G06`).
+6. Explicit separate owner grants for `develop` integration (`G03`) and `main` production deployment (`G07`–`G09`, merging to `main` triggers `.github/workflows/deploy.yml`).
 
 ---
 

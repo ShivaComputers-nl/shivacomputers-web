@@ -9,8 +9,9 @@ use Closure;
 use JsonException;
 
 /**
- * Allows bounded submissions per visitor per window using exclusive file locking and fail-closed I/O.
- * Visitor identifiers are stored only as keyed HMAC-SHA256 digests and pruned after expiry.
+ * Allows bounded submissions per visitor per window using exclusive lock serialization,
+ * crash-consistent temp-file/rename persistence, and fail-closed integrity checks.
+ * Visitor identifiers are stored only as keyed HMAC-SHA256 digests and pruned on write.
  */
 final class FileRateLimiter implements IRateLimiter
 {
@@ -41,58 +42,59 @@ final class FileRateLimiter implements IRateLimiter
 
     public function attempt(string $visitor): string
     {
-        $handle = $this->openLimiterFile();
-        if ($handle === null) {
+        $lockHandle = $this->openLockHandle();
+        if ($lockHandle === null) {
             return self::UNAVAILABLE;
         }
 
         try {
-            return $this->evaluateLockedAttempt($handle, $this->visitorHash($visitor));
+            return $this->evaluateLockedAttempt($lockHandle, $this->visitorHash($visitor));
         } finally {
-            @flock($handle, LOCK_UN);
-            fclose($handle);
+            @flock($lockHandle, LOCK_UN);
+            fclose($lockHandle);
         }
     }
 
     /** @return resource|null */
-    private function openLimiterFile()
+    private function openLockHandle()
     {
-        $isNew = !is_file($this->file);
-        $handle = $this->runIo('open', fn () => @fopen($this->file, 'c+'));
+        $lockFile = $this->file . '.lock';
+        $isNew = !file_exists($lockFile);
+        $handle = $this->runIo('open', fn () => @fopen($lockFile, 'c+'));
         if (!is_resource($handle)) {
             $this->logFailure('open_failed');
 
             return null;
         }
-        if ($isNew) {
-            @chmod($this->file, 0600);
+        if ($isNew && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
+            fclose($handle);
+            $this->logFailure('chmod_lock_failed');
+
+            return null;
         }
 
         return $handle;
     }
 
-    /** @param resource $handle */
-    private function evaluateLockedAttempt($handle, string $visitorKey): string
+    /** @param resource $lockHandle */
+    private function evaluateLockedAttempt($lockHandle, string $visitorKey): string
     {
-        if ($this->runIo('lock', fn (): bool => flock($handle, LOCK_EX)) !== true) {
+        if ($this->runIo('lock', fn (): bool => flock($lockHandle, LOCK_EX)) !== true) {
             $this->logFailure('lock_failed');
 
             return self::UNAVAILABLE;
         }
 
-        $entries = $this->readValidatedEntries($handle);
+        $entries = $this->loadCommittedEntries();
         if ($entries === null) {
             return self::UNAVAILABLE;
         }
 
-        return $this->applyQuotaAndPersist($handle, $entries, $visitorKey);
+        return $this->applyQuotaAndPersist($entries, $visitorKey);
     }
 
-    /**
-     * @param resource $handle
-     * @param array<string, list<int>> $entries
-     */
-    private function applyQuotaAndPersist($handle, array $entries, string $visitorKey): string
+    /** @param array<string, list<int>> $entries */
+    private function applyQuotaAndPersist(array $entries, string $visitorKey): string
     {
         $now = $this->currentTime();
         $pruned = $this->pruneExpiredEntries($entries, $now - $this->windowSeconds);
@@ -100,36 +102,68 @@ final class FileRateLimiter implements IRateLimiter
         if ($allowed) {
             $pruned[$visitorKey][] = $now;
         }
-        if (!$this->persistEntries($handle, $pruned)) {
+        if (!$this->persistEntriesAtomically($pruned)) {
             return self::UNAVAILABLE;
         }
 
         return $allowed ? self::ALLOWED : self::LIMITED;
     }
 
-    /**
-     * @param resource $handle
-     * @return array<string, list<int>>|null
-     */
-    private function readValidatedEntries($handle): ?array
+    /** @return array<string, list<int>>|null */
+    private function loadCommittedEntries(): ?array
     {
-        $raw = $this->runIo('read', fn () => stream_get_contents($handle, self::MAX_FILE_BYTES + 1));
+        clearstatcache(true, $this->file);
+        if (!file_exists($this->file)) {
+            return [];
+        }
+        if (is_link($this->file) || !is_file($this->file)) {
+            $this->logFailure('invalid_file');
+
+            return null;
+        }
+
+        return $this->readExistingStateFile();
+    }
+
+    /** @return array<string, list<int>>|null */
+    private function readExistingStateFile(): ?array
+    {
+        $handle = $this->runIo('read_open', fn () => @fopen($this->file, 'rb'));
+        if (!is_resource($handle)) {
+            $this->logFailure('read_open_failed');
+
+            return null;
+        }
+
+        try {
+            $raw = $this->runIo('read', fn () => stream_get_contents($handle, self::MAX_FILE_BYTES + 1));
+        } finally {
+            fclose($handle);
+        }
+
+        return $this->decodeExistingPayload($raw);
+    }
+
+    /** @return array<string, list<int>>|null */
+    private function decodeExistingPayload(mixed $raw): ?array
+    {
         if (!is_string($raw) || strlen($raw) > self::MAX_FILE_BYTES) {
             $this->logFailure('read_failed');
 
             return null;
         }
+        if (trim($raw) === '') {
+            $this->logFailure('empty_existing_file');
 
-        return $this->parseEntries($raw);
+            return null;
+        }
+
+        return $this->parseJsonEntries($raw);
     }
 
     /** @return array<string, list<int>>|null */
-    private function parseEntries(string $raw): ?array
+    private function parseJsonEntries(string $raw): ?array
     {
-        if (trim($raw) === '') {
-            return [];
-        }
-
         try {
             $decoded = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
@@ -150,6 +184,15 @@ final class FileRateLimiter implements IRateLimiter
             return null;
         }
 
+        return $this->collectValidatedEntries($decoded);
+    }
+
+    /**
+     * @param array<mixed, mixed> $decoded
+     * @return array<string, list<int>>|null
+     */
+    private function collectValidatedEntries(array $decoded): ?array
+    {
         $validated = [];
         foreach ($decoded as $hash => $timestamps) {
             if (!$this->isValidEntry($hash, $timestamps)) {
@@ -171,7 +214,6 @@ final class FileRateLimiter implements IRateLimiter
         if (!is_array($timestamps)) {
             return false;
         }
-
         foreach ($timestamps as $timestamp) {
             if (!is_int($timestamp)) {
                 return false;
@@ -198,38 +240,63 @@ final class FileRateLimiter implements IRateLimiter
         return $active;
     }
 
-    /**
-     * @param resource $handle
-     * @param array<string, list<int>> $entries
-     */
-    private function persistEntries($handle, array $entries): bool
+    /** @param array<string, list<int>> $entries */
+    private function persistEntriesAtomically(array $entries): bool
     {
         $payload = json_encode($entries, JSON_THROW_ON_ERROR);
-        if ($this->runIo('rewind', fn (): bool => rewind($handle)) !== true) {
-            $this->logFailure('rewind_failed');
-
-            return false;
-        }
-        if ($this->runIo('truncate', fn (): bool => ftruncate($handle, 0)) !== true) {
-            $this->logFailure('truncate_failed');
+        $tempFile = sprintf('%s/.ratelimit-%s.tmp', dirname($this->file), bin2hex(random_bytes(8)));
+        if (!$this->writeVerifiedTempFile($tempFile, $payload)) {
+            @unlink($tempFile);
 
             return false;
         }
 
-        return $this->writeAndFlushPayload($handle, $payload);
+        return $this->commitTempFile($tempFile);
+    }
+
+    private function writeVerifiedTempFile(string $tempFile, string $payload): bool
+    {
+        $handle = $this->runIo('temp_open', fn () => @fopen($tempFile, 'xb'));
+        if (!is_resource($handle)) {
+            $this->logFailure('temp_open_failed');
+
+            return false;
+        }
+
+        try {
+            return $this->writeFlushAndProtect($handle, $tempFile, $payload);
+        } finally {
+            fclose($handle);
+        }
     }
 
     /** @param resource $handle */
-    private function writeAndFlushPayload($handle, string $payload): bool
+    private function writeFlushAndProtect($handle, string $tempFile, string $payload): bool
     {
-        $written = $this->runIo('write', fn () => fwrite($handle, $payload));
-        if ($written !== strlen($payload)) {
+        if ($this->runIo('write', fn () => fwrite($handle, $payload)) !== strlen($payload)) {
             $this->logFailure('write_failed');
 
             return false;
         }
         if ($this->runIo('flush', fn (): bool => fflush($handle)) !== true) {
             $this->logFailure('flush_failed');
+
+            return false;
+        }
+        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
+            $this->logFailure('chmod_failed');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function commitTempFile(string $tempFile): bool
+    {
+        if ($this->runIo('rename', fn (): bool => @rename($tempFile, $this->file)) !== true) {
+            @unlink($tempFile);
+            $this->logFailure('rename_failed');
 
             return false;
         }

@@ -9,7 +9,7 @@ use App\Services\Interfaces\IMailer;
 use Closure;
 
 /**
- * Persists messages atomically to private storage using verified writes and rename.
+ * Persists messages atomically to private storage using verified writes, permission checks and rename.
  * Used as the primary local development transport and as a durable fallback when mail() fails.
  */
 final class FileMailer implements IMailer
@@ -54,8 +54,12 @@ final class FileMailer implements IMailer
         if (is_dir($this->directory)) {
             return true;
         }
+        $created = $this->runIo('mkdir', fn (): bool => @mkdir($this->directory, 0700, true));
+        if ($created !== true && !is_dir($this->directory)) {
+            return false;
+        }
 
-        return @mkdir($this->directory, 0700, true) || is_dir($this->directory);
+        return $this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) === true;
     }
 
     private function buildTargetPath(): string
@@ -110,8 +114,7 @@ final class FileMailer implements IMailer
     /** @param resource $handle */
     private function writeAndFlushHandle($handle, string $tempFile, string $payload): bool
     {
-        $written = $this->runIo('write', fn () => fwrite($handle, $payload));
-        if ($written !== strlen($payload)) {
+        if ($this->runIo('write', fn () => fwrite($handle, $payload)) !== strlen($payload)) {
             $this->logFailure('write_failed');
 
             return false;
@@ -121,7 +124,11 @@ final class FileMailer implements IMailer
 
             return false;
         }
-        @chmod($tempFile, 0600);
+        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
+            $this->logFailure('chmod_failed');
+
+            return false;
+        }
 
         return true;
     }
