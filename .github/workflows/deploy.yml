@@ -1,11 +1,28 @@
 name: Deploy to STRATO
 
-# Every push to main is tested first. Only when the tests pass is the site
-# uploaded to shivacomputers-live on STRATO, so the server always matches main.
+# MANUAL ONLY (SC-WEB-DEPLOY-001 interim, DEP-D01). Pushing or merging to main
+# never deploys. An owner starts a release by hand from main and must supply the
+# exact commit, the release grant and the verified backup. The preflight job fails
+# closed before any secret is used. The tests run next; only then is the site uploaded.
+#
+# Still interim: the upload below is the legacy in-place mirror (F06). Staged
+# activation, rollback and the full smoke verifier follow once the STRATO
+# capability evidence (Authorization B3) is in.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      expected_commit_sha:
+        description: Exact 40-character commit on main that is being released
+        required: true
+        type: string
+      release_grant_reference:
+        description: Owner's release grant reference
+        required: true
+        type: string
+      backup_reference:
+        description: Reference of the verified pre-release backup and restore rehearsal
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -25,11 +42,33 @@ env:
   SITE_URL: https://shivacomputers.nl
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse anything but an explicit manual release of main
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          EXPECTED: ${{ inputs.expected_commit_sha }}
+          GRANT: ${{ inputs.release_grant_reference }}
+          BACKUP: ${{ inputs.backup_reference }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$EVENT" = "workflow_dispatch" ] || fail "Only a manual start can release."
+          [ "$REF" = "refs/heads/main" ] || fail "Releases run from main only, not $REF."
+          printf '%s' "$EXPECTED" | grep -Eqx '[0-9a-f]{40}' || fail "expected_commit_sha must be 40 lowercase hex characters."
+          [ "$EXPECTED" = "$SHA" ] || fail "main is at $SHA, not the expected $EXPECTED."
+          [ -n "$(printf '%s' "$GRANT" | tr -d '[:space:]')" ] || fail "release_grant_reference is empty."
+          [ -n "$(printf '%s' "$BACKUP" | tr -d '[:space:]')" ] || fail "backup_reference is empty."
+          echo "Release of $SHA under grant '$GRANT' with backup '$BACKUP'."
+
   tests:
+    needs: preflight
     uses: ./.github/workflows/tests.yml
 
   deploy:
-    needs: tests
+    needs: [preflight, tests]
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -60,6 +99,16 @@ jobs:
 
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Stop if main moved after the release was started
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          current=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$current" != "$SHA" ]; then
+            echo "::error::main is now $current; this run was started for $SHA. Upload stopped."
+            exit 1
+          fi
 
       - name: Upload the site
         env:

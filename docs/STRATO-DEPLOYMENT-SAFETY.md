@@ -3,6 +3,13 @@
 **Assignment:** `SC-WEB-RELEASE-001` revision 1.1 / R02 remediation (planning & local synthetic rehearsal only; reconciled with `SC-WEB-DEPLOY-001 R01`).
 **Workflow protection:** `.github/workflows/deploy.yml` and `.github/workflows/tests.yml` are **protected** and were **not modified**. No remote writes, pushes, merges, CI triggers, SFTP connections, DNS changes or live STRATO actions were performed.
 
+> **Interim update, 29 November 2026 (SC-WEB-DEPLOY-001, owner-authorized PR).** This supersedes the protection note above for the two workflow files.
+> - `deploy.yml` is now **manual-only** (`workflow_dispatch`), so pushing or merging to `main` no longer deploys (`DEP-D01`). Its required inputs are `expected_commit_sha`, `release_grant_reference` and `backup_reference`.
+> - A `preflight` job fails closed before the tests and before any secret is used. It refuses a non-manual start, a ref other than `main`, a SHA that isn't 40 lowercase hex characters or doesn't equal the run's SHA, and empty grant or backup references.
+> - Immediately before upload, the run stops if `main` has moved (`DEP-D08`).
+> - `tests.yml` now runs on PHP 8.2, 8.3 and 8.5. The check names become `phpunit (PHP 8.2)`, `phpunit (PHP 8.3)` and `phpunit (PHP 8.5)`, so a required status check must use these names, not `phpunit`.
+> - **Still open:** the upload step is the legacy in-place mirror (F06). Staged activation, rollback and the F07 smoke verifier (`DEP-D02`–`D07`, `D09`–`D15`, `DEP-S01`–`S09`) wait for Authorization B3 evidence. Keep the workflow disabled in GitHub until those land, and do not run a release with this interim version except under an explicit owner grant with a verified backup.
+
 ---
 
 ## 1. Workflow Findings (`F06` & `F07` — Protected Files)
