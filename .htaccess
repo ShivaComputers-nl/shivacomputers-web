@@ -1,0 +1,12 @@
+# Deny every web request outside public/ with 403 Forbidden.
+#
+# The web server must only serve public/. On STRATO the webspace root is also reachable
+# through the account's technical host name, so this file blocks config/, src/, vendor/,
+# data/ and the rest even when someone browses the folders directly.
+#
+# It uses mod_rewrite, which public/.htaccess already relies on. public/.htaccess enables
+# its own rewrite rules, and those replace these rules for every request inside public/,
+# so the website itself is unaffected.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^ - [F]
