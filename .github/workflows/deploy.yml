@@ -5,9 +5,12 @@ name: Deploy to STRATO
 # exact commit, the release grant and the verified backup. The preflight job fails
 # closed before any secret is used. The tests run next; only then is the site uploaded.
 #
-# Still interim: the upload below is the legacy in-place mirror (F06). Staged
-# activation, rollback and the full smoke verifier follow once the STRATO
-# capability evidence (Authorization B3) is in.
+# Release folders (Option B, SC-WEB-DEPLOY-001): every release is uploaded to its
+# own new folder, releases/<commit>/, next to the live site. Nothing that is live is
+# overwritten or deleted. The owner then points shivacomputers.nl at the new
+# release's public/ folder in the STRATO panel and checks it with action=smoke.
+# Rollback = point the domain back at the previous folder. Private storage lives in
+# shared/storage outside every release. See docs/PRODUCTION-RELEASE-RUNBOOK.md.
 on:
   workflow_dispatch:
     inputs:
@@ -23,6 +26,12 @@ on:
         description: Reference of the verified pre-release backup and restore rehearsal
         required: true
         type: string
+      action:
+        description: upload = create the release folder; smoke = check the live site after the switch
+        required: true
+        type: choice
+        default: upload
+        options: [upload, smoke]
 
 permissions:
   contents: read
@@ -38,7 +47,8 @@ env:
   # Server key checked on first connection on 2026-11-04. If STRATO changes it,
   # the upload stops instead of sending the password to an unknown server.
   SFTP_HOST_KEY_FINGERPRINT: SHA256:1gx2w8Rtv3wCgi7Jh8myf/KVd72cRQbow03UP8P095Q
-  REMOTE_DIR: shivacomputers-live
+  RELEASES_DIR: releases
+  SHARED_STORAGE_DIR: shared/storage
   SITE_URL: https://shivacomputers.nl
 
 jobs:
@@ -68,6 +78,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
 
   deploy:
+    if: inputs.action == 'upload'
     needs: [preflight, tests]
     runs-on: ubuntu-latest
     environment: production
@@ -110,43 +121,96 @@ jobs:
             exit 1
           fi
 
-      - name: Upload the site
+      - name: Upload the release to its own new folder
         env:
           LFTP_PASSWORD: ${{ secrets.STRATO_SFTP_PASSWORD }}
+          RELEASE: ${{ github.sha }}
         run: |
           if [ -z "$LFTP_PASSWORD" ]; then
             echo "::error::The STRATO_SFTP_PASSWORD secret is not set."
             exit 1
           fi
+          echo "$RELEASE" > public/release.txt
+          target="$RELEASES_DIR/$RELEASE"
           lftp --env-password -u "$SFTP_USER" "sftp://$SFTP_HOST" <<EOF
           set sftp:connect-program "ssh -a -x -o StrictHostKeyChecking=yes -o UpdateHostKeys=no"
+          set cmd:fail-exit yes
           set net:max-retries 2
           set net:timeout 30
-          mirror --reverse --delete --verbose=1 config       $REMOTE_DIR/config
-          mirror --reverse --delete --verbose=1 data         $REMOTE_DIR/data
-          mirror --reverse --delete --verbose=1 translations $REMOTE_DIR/translations
-          mirror --reverse --delete --verbose=1 vendor       $REMOTE_DIR/vendor
-          mirror --reverse --delete --verbose=1 shiva-nav    $REMOTE_DIR/shiva-nav
-          mirror --reverse --delete --verbose=1 src          $REMOTE_DIR/src
-          mirror --reverse --delete --verbose=1 public       $REMOTE_DIR/public
+          mkdir -p -f $SHARED_STORAGE_DIR
+          chmod 700 $SHARED_STORAGE_DIR
+          mkdir -p $target
+          put .htaccess -o $target/.htaccess
+          mirror --reverse --verbose=1 config       $target/config
+          mirror --reverse --verbose=1 data         $target/data
+          mirror --reverse --verbose=1 translations $target/translations
+          mirror --reverse --verbose=1 vendor       $target/vendor
+          mirror --reverse --verbose=1 shiva-nav    $target/shiva-nav
+          mirror --reverse --verbose=1 src          $target/src
+          mirror --reverse --verbose=1 public       $target/public
           bye
           EOF
 
-      - name: Check the live site
+      - name: Verify the uploaded file count
+        env:
+          LFTP_PASSWORD: ${{ secrets.STRATO_SFTP_PASSWORD }}
+          RELEASE: ${{ github.sha }}
         run: |
-          sleep 5
+          expected=$(( $(find config data translations vendor shiva-nav src public -type f | wc -l) + 1 ))
+          actual=$(lftp --env-password -u "$SFTP_USER" "sftp://$SFTP_HOST" \
+            -e "set sftp:connect-program 'ssh -a -x -o StrictHostKeyChecking=yes -o UpdateHostKeys=no'; find $RELEASES_DIR/$RELEASE; bye" \
+            | grep -v '/$' | wc -l)
+          echo "Files expected: $expected, found on STRATO: $actual"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::Upload is incomplete. Do not switch the domain to this release."
+            exit 1
+          fi
+
+      - name: Next step for the owner
+        env:
+          RELEASE: ${{ github.sha }}
+        run: |
+          {
+            echo "### Release $RELEASE is uploaded. Nothing is live yet."
+            echo ""
+            echo "1. STRATO panel → Domeinbeheer → shivacomputers.nl → Instellingen → Forward intern."
+            echo "2. Choose the folder: /Shivacomputers/$RELEASES_DIR/$RELEASE/public and click Opslaan."
+            echo "3. Run this workflow again with action = smoke and the same commit."
+            echo ""
+            echo "Rollback: point shivacomputers.nl back at the previous folder (see the runbook)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    if: inputs.action == 'smoke'
+    needs: preflight
+    runs-on: ubuntu-latest
+    env:
+      TECH_HOST: http://59923623.swh.strato-hosting.eu
+      RELEASE: ${{ github.sha }}
+    steps:
+      - name: Check that this release is live
+        run: |
+          live=$(curl -fsS --max-time 15 "$SITE_URL/release.txt" | tr -d '[:space:]')
+          echo "Live release: $live (expected $RELEASE)"
+          [ "$live" = "$RELEASE" ] || { echo "::error::shivacomputers.nl does not serve this release yet."; exit 1; }
+
+      - name: Check the public pages and private paths
+        run: |
           check() {
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL$1")
+            code=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "$1")
             echo "$1 -> $code (expected $2)"
             [ "$code" = "$2" ]
           }
+          private="$TECH_HOST/Shivacomputers/releases/$RELEASE"
           failed=0
-          check /en 200 || failed=1
-          check /nl 200 || failed=1
-          check /en/services 200 || failed=1
-          check /en/remote-support 200 || failed=1
-          check /en/contact 200 || failed=1
-          check /config/app.php 404 || failed=1
-          check /sitemap.xml 200 || failed=1
-          check /robots.txt 200 || failed=1
+          for path in /en /nl /en/services /en/remote-support /en/contact /sitemap.xml /robots.txt; do
+            check "$SITE_URL$path" 200 || failed=1
+          done
+          check "$SITE_URL/config/app.php" 404 || failed=1
+          for path in config/app.php vendor/autoload.php data/projects.php src/; do
+            check "$private/$path" 403 || failed=1
+          done
+          if [ "$failed" != 0 ]; then
+            echo "::error::Smoke check failed. Roll back: point shivacomputers.nl at the previous release folder."
+          fi
           exit $failed

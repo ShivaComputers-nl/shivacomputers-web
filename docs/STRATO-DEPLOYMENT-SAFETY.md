@@ -3,6 +3,8 @@
 **Assignment:** `SC-WEB-RELEASE-001` revision 1.1 / R02 remediation (planning & local synthetic rehearsal only; reconciled with `SC-WEB-DEPLOY-001 R01`).
 **Workflow protection:** `.github/workflows/deploy.yml` and `.github/workflows/tests.yml` are **protected** and were **not modified**. No remote writes, pushes, merges, CI triggers, SFTP connections, DNS changes or live STRATO actions were performed.
 
+> **Release folders, 29 November 2026 (SC-WEB-DEPLOY-001 Option B, owner-approved).** This replaces the in-place mirror (F06). Account evidence (B1): the deploy user is SFTP-only, BackupControl keeps daily snapshots, and PHP 8.5 is active. So the upload now goes to a new `releases/<commit>/` folder, and the owner activates it by switching the domain's internal forward in the panel (`action: upload`, then `action: smoke`). Private storage moved to `shared/storage` (`storage_path()`). A root `.htaccess` returns 403 for everything outside `public/`, because the STRATO technical host name serves the whole webspace. The procedure is in [PRODUCTION-RELEASE-RUNBOOK.md](PRODUCTION-RELEASE-RUNBOOK.md).
+
 > **Interim update, 29 November 2026 (SC-WEB-DEPLOY-001, owner-authorized PR).** This supersedes the protection note above for the two workflow files.
 > - `deploy.yml` is now **manual-only** (`workflow_dispatch`), so pushing or merging to `main` no longer deploys (`DEP-D01`). Its required inputs are `expected_commit_sha`, `release_grant_reference` and `backup_reference`.
 > - A `preflight` job fails closed before the tests and before any secret is used. It refuses a non-manual start, a ref other than `main`, a SHA that isn't 40 lowercase hex characters or doesn't equal the run's SHA, and empty grant or backup references.

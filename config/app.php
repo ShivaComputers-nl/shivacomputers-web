@@ -22,7 +22,9 @@ return [
     // Example: 'https://remote.shivacomputers.nl'. The REMOTE_SUPPORT_URL environment variable overrides it.
     'remote_support_url' => getenv('REMOTE_SUPPORT_URL') ?: null,
     // Private folder for the form's secret key, rate limits and unsent messages. Never inside public/.
-    'storage' => getenv('STORAGE_PATH') ?: dirname(__DIR__) . '/storage',
+    // In the release layout this resolves to <base>/shared/storage; see storage_path() and
+    // docs/PRODUCTION-RELEASE-RUNBOOK.md.
+    'storage' => storage_path(dirname(__DIR__), getenv('STORAGE_PATH')),
     // Contact form email. 'mail' sends with PHP mail() on STRATO; 'file' only saves messages in storage.
     'mail' => [
         'transport' => getenv('MAIL_TRANSPORT') ?: ((getenv('APP_ENV') ?: 'production') === 'development' ? 'file' : 'mail'),
