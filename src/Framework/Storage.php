@@ -53,28 +53,45 @@ final class Storage
 
     private function ensureDirectory(): void
     {
+        clearstatcache(true, $this->directory);
+        if (is_link($this->directory)) {
+            throw new RuntimeException('Private storage directory must not be a symlink.');
+        }
         if (is_dir($this->directory)) {
+            $this->assertSafeMode('perms_dir', $this->directory, true);
+
             return;
+        }
+        $this->createPrivateDirectory();
+    }
+
+    private function createPrivateDirectory(): void
+    {
+        if (file_exists($this->directory)) {
+            throw new RuntimeException('Private storage path is not a directory.');
         }
         $created = $this->runIo('mkdir', fn (): bool => @mkdir($this->directory, 0700, true));
         if ($created !== true && !is_dir($this->directory)) {
             throw new RuntimeException("Cannot create storage folder {$this->directory}.");
         }
-        if ($this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
-            throw new RuntimeException('Cannot set permissions on private storage folder.');
+        if (is_link($this->directory) || $this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
+            throw new RuntimeException('Cannot protect private storage directory.');
         }
+        $this->assertSafeMode('perms_dir', $this->directory, true);
     }
 
     /** @return resource */
     private function openLockHandle(string $lockFile)
     {
-        $isNew = !file_exists($lockFile);
+        $this->assertRegularIfExists($lockFile, 'secret lock');
+        $existed = file_exists($lockFile);
         $handle = $this->runIo('lock_open', fn () => @fopen($lockFile, 'c+'));
         if (!is_resource($handle)) {
             throw new RuntimeException('Cannot open private storage secret lock file.');
         }
-        if ($isNew && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
+        if (!$existed && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
             fclose($handle);
+            @unlink($lockFile);
             throw new RuntimeException('Cannot set permissions on private storage secret lock file.');
         }
 
@@ -87,6 +104,7 @@ final class Storage
         if ($this->runIo('lock', fn (): bool => flock($lockHandle, LOCK_EX)) !== true) {
             throw new RuntimeException('Cannot lock private storage secret file.');
         }
+        $this->assertSafeMode('perms_lock', $file . '.lock', false);
 
         clearstatcache(true, $file);
         if (file_exists($file)) {
@@ -101,6 +119,7 @@ final class Storage
         if (is_link($file) || !is_file($file)) {
             throw new RuntimeException('Private storage secret path is not a regular file.');
         }
+        $this->assertSafeMode('perms_secret', $file, false);
         $raw = $this->runIo('read', fn () => @file_get_contents($file, false, null, 0, self::MAX_SECRET_BYTES));
         if (!is_string($raw)) {
             throw new RuntimeException('Cannot read private storage secret file.');
@@ -133,23 +152,63 @@ final class Storage
         }
 
         try {
-            return $this->writeFlushAndProtect($handle, $tempFile, $secret);
+            return $this->protectWriteAndSync($handle, $tempFile, $secret);
         } finally {
             fclose($handle);
         }
     }
 
     /** @param resource $handle */
-    private function writeFlushAndProtect($handle, string $tempFile, string $secret): bool
+    private function protectWriteAndSync($handle, string $tempFile, string $secret): bool
     {
+        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
+            return false;
+        }
+        if (!$this->isSafeMode('perms_temp', $tempFile, false)) {
+            return false;
+        }
         if ($this->runIo('write', fn () => fwrite($handle, $secret)) !== strlen($secret)) {
             return false;
         }
+
+        return $this->flushAndSync($handle);
+    }
+
+    /** @param resource $handle */
+    private function flushAndSync($handle): bool
+    {
         if ($this->runIo('flush', fn (): bool => fflush($handle)) !== true) {
             return false;
         }
 
-        return $this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) === true;
+        return $this->runIo('sync', fn (): bool => function_exists('fsync') ? @fsync($handle) : true) === true;
+    }
+
+    private function assertRegularIfExists(string $path, string $label): void
+    {
+        clearstatcache(true, $path);
+        if (is_link($path) || (file_exists($path) && !is_file($path))) {
+            throw new RuntimeException("Private storage {$label} path is not a regular file.");
+        }
+    }
+
+    private function assertSafeMode(string $op, string $path, bool $isDir): void
+    {
+        if (!$this->isSafeMode($op, $path, $isDir)) {
+            throw new RuntimeException('Private storage path has unsafe permissions.');
+        }
+    }
+
+    private function isSafeMode(string $op, string $path, bool $isDir): bool
+    {
+        clearstatcache(true, $path);
+        $fallback = $isDir ? 0700 : 0600;
+        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
+        if (!is_int($raw)) {
+            return false;
+        }
+
+        return ($raw & 0777 & ($isDir ? 0077 : 0177)) === 0;
     }
 
     private function assertValidSecret(string $secret): string

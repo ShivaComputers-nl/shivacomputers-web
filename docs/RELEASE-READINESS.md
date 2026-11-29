@@ -1,7 +1,7 @@
 # Shiva Computers Website — Release Readiness & R03 / R02 Remediation Audit
 
-**Assignment:** `SC-WEB-RELEASE-001` revision 1.1 + Independent Review Remediation R02 + Owner Decisions `OD-01`–`OD-07`
-**Status:** Local R02 candidate pending independent ChatGPT review and explicit owner release authorization. **Not deployed.** `main` (`9e18f6ac...`) and STRATO production remain unchanged.
+**Assignment:** `SC-WEB-RELEASE-001` revision 1.1 + R02 + R03 Final Security Remediation + Owner Decisions `OD-01`–`OD-07`
+**Status:** Local R03 candidate pending independent ChatGPT acceptance and explicit owner release authorization. **Not deployed.** `main` (`9e18f6ac...`) and STRATO production remain unchanged.
 
 ---
 
@@ -12,7 +12,8 @@
 | Baseline `develop` (`origin/develop`) | `ff90aafe4af6da1db46dcf95e00f4b4504f2df34` | `c43585c332dc9be4bccf4528ccb7c68dd3d53034` | 133 |
 | Production `main` (`origin/main`) | `9e18f6ac194a3e43205b2c243c821d5430cdfba0` | `03a9286ccf9ca4937adfec2bd7005f9768fe33c6` | 116 |
 | Merge-base (`develop` / `main`) | `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` | `03a9286ccf9ca4937adfec2bd7005f9768fe33c6` | 116 |
-| Prior submitted candidate (superseded) | `2e31db50942afbb44dd82680522702c8705d891a` | `72921fbf48169bbc502995b5728e7e0ab92cdd05` | 139 |
+| Superseded R01 candidate | `2e31db50942afbb44dd82680522702c8705d891a` | `72921fbf48169bbc502995b5728e7e0ab92cdd05` | 139 |
+| Superseded R02 candidate | `ede51a41ebeb0a081fd343215787e251ed99dff8` | `c63a38d70d120a5fd3fea91f6ddcf9a28a8275d4` | 139 |
 
 - `develop` and `main` diverged `4 ahead / 11 behind` prior to this assignment; no merge, rebase, branch mutation, push, PR or CI trigger was executed.
 - All work executed inside the original isolated detached worktree; all 100 `SCOPE.json` protected paths remain byte-identical, `composer.lock` is unchanged (28 locked packages), and Shiva DevOps Manager (SDM) is completely separate and unreferenced.
@@ -24,7 +25,7 @@
 | ID | Severity | Location | Finding | R02 Remediation & Disposition |
 |---|---|---|---|---|
 | **F01** | High | `src/Services/FileRateLimiter.php` | Rate limiter failed open on I/O, lock, or corruption errors. | **Fixed (R01 + strengthened R02).** Returns explicit `IRateLimiter` constants (`ALLOWED`, `LIMITED`, `UNAVAILABLE` → HTTP `503`). Fails closed on all open, lock, permission, read, size, empty-existing-file, JSON, schema, write, flush, and rename errors. |
-| **F02 / R02-1..4** | High | `src/Services/FileRateLimiter.php`, `src/Services/FileMailer.php`, `src/Framework/Storage.php` | Unchecked locks/I/O; R02 review identified destructive in-place `ftruncate` rate-limit writes, empty existing file treated as empty state, unchecked `@chmod`, and in-place `app.key` initialization. | **Fixed in R02.** `FileRateLimiter` uses sibling `.lock` (`LOCK_EX`), distinguishes genuinely absent file from existing empty/truncated/corrupt file (failing closed on existing empty), writes crash-consistently to sibling `.tmp` with checked `fwrite`, `fflush`, checked `chmod(0600)`, and atomic `rename` — preserving committed quota state across interrupted writes. `FileMailer` enforces checked `chmod(0700)`/`chmod(0600)`. `Storage::secret()` uses sibling `app.key.lock` (`LOCK_EX`), rejects existing empty/truncated/malformed `app.key`, and initializes atomically via sibling `.tmp` + checked `chmod(0600)` + `rename`. |
+| **F02 / R02 / R03-1..5** | High | `src/Services/FileRateLimiter.php`, `src/Services/FileMailer.php`, `src/Framework/Storage.php` | Unchecked locks/I/O, destructive in-place writes, empty existing files, unchecked chmod, existing dir/file permissions, post-failure retry bypass, post-write temp chmod, and durability wording precision. | **Fixed in R02 + R03.** All three classes reject symlink/non-directory roots and validate existing private directory, lock, secret, and state file permissions unconditionally (including retries after failed initialization); establish and verify restrictive `chmod(0600)` on temp files **before** writing secrets or customer data; run verified `fwrite`, `fflush`, `fsync` (where supported), and atomic `rename` for **process-crash consistency** while explicitly disclaiming **system-crash / power-loss durability** (no portable PHP parent-directory `fsync`; STRATO write-cache semantics unverified). |
 | **F03** | High | `src/Services/ContactFormService.php`, `src/Framework/FormToken.php` | Invalid/tampered/future form tokens returned apparent success. | **Fixed.** Rejects tampered, malformed, future-timestamp, too-fast (<3 s), and expired (>2 h) tokens with explicit HTTP `422` (`INVALID_TOKEN`, `TOO_FAST`, `EXPIRED`) and zero mail delivery; separates deliberate `HONEYPOT` handling. |
 | **F04** | High | `src/Services/NativeMailer.php`, `src/Services/FileMailer.php`, `src/Controllers/ContactController.php` | Unverified fallback persistence claim & ambiguous transport exception. | **Fixed.** Explicit `IMailer` outcomes (`ACCEPTED_BY_TRANSPORT`, `STORED_FALLBACK`, `UNCERTAIN`, `FAILED`). Fallback executes before logging and verifies atomic persistence; transport `\Throwable` returns `UNCERTAIN` (`HTTP 503`) without duplicate retry; truthful `?stored=1` warning banner and `OD-05` EN/NL acceptance-for-delivery headings. |
 | **F05** | Medium | `config/app.php`, `docs/CONTENT-APPROVAL.md` | `content_approved = true` is not redesign approval. | **Fixed + OD-01..07 reconciled.** `content_approved` defaults `true` (overridable via `CONTENT_APPROVED=false`) for SEO compatibility; `redesign_content_approval` keeps `status => 'pending_owner_approval'` and `approved_commit => null` until external sign-off on an accepted candidate. |

@@ -9,7 +9,8 @@ use App\Services\Interfaces\IMailer;
 use Closure;
 
 /**
- * Persists messages atomically to private storage using verified writes, permission checks and rename.
+ * Persists messages to private storage with pre-write permission enforcement, verified writes,
+ * file synchronization (fsync where supported), and atomic rename for process-crash consistency.
  * Used as the primary local development transport and as a durable fallback when mail() fails.
  */
 final class FileMailer implements IMailer
@@ -51,15 +52,31 @@ final class FileMailer implements IMailer
 
     private function ensureDirectory(): bool
     {
+        clearstatcache(true, $this->directory);
+        if (is_link($this->directory)) {
+            return false;
+        }
         if (is_dir($this->directory)) {
-            return true;
+            return $this->isSafeMode('perms_dir', $this->directory, true);
+        }
+
+        return $this->createPrivateDirectory();
+    }
+
+    private function createPrivateDirectory(): bool
+    {
+        if (file_exists($this->directory)) {
+            return false;
         }
         $created = $this->runIo('mkdir', fn (): bool => @mkdir($this->directory, 0700, true));
         if ($created !== true && !is_dir($this->directory)) {
             return false;
         }
+        if (is_link($this->directory) || $this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) !== true) {
+            return false;
+        }
 
-        return $this->runIo('chmod_dir', fn (): bool => @chmod($this->directory, 0700)) === true;
+        return $this->isSafeMode('perms_dir', $this->directory, true);
     }
 
     private function buildTargetPath(): string
@@ -105,14 +122,31 @@ final class FileMailer implements IMailer
         }
 
         try {
-            return $this->writeAndFlushHandle($handle, $tempFile, $payload);
+            return $this->protectWriteAndSync($handle, $tempFile, $payload);
         } finally {
             fclose($handle);
         }
     }
 
     /** @param resource $handle */
-    private function writeAndFlushHandle($handle, string $tempFile, string $payload): bool
+    private function protectWriteAndSync($handle, string $tempFile, string $payload): bool
+    {
+        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
+            $this->logFailure('chmod_failed');
+
+            return false;
+        }
+        if (!$this->isSafeMode('perms_temp', $tempFile, false)) {
+            $this->logFailure('unsafe_temp_permissions');
+
+            return false;
+        }
+
+        return $this->writeFlushAndSync($handle, $payload);
+    }
+
+    /** @param resource $handle */
+    private function writeFlushAndSync($handle, string $payload): bool
     {
         if ($this->runIo('write', fn () => fwrite($handle, $payload)) !== strlen($payload)) {
             $this->logFailure('write_failed');
@@ -124,13 +158,25 @@ final class FileMailer implements IMailer
 
             return false;
         }
-        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
-            $this->logFailure('chmod_failed');
+        if ($this->runIo('sync', fn (): bool => function_exists('fsync') ? @fsync($handle) : true) !== true) {
+            $this->logFailure('sync_failed');
 
             return false;
         }
 
         return true;
+    }
+
+    private function isSafeMode(string $op, string $path, bool $isDir): bool
+    {
+        clearstatcache(true, $path);
+        $fallback = $isDir ? 0700 : 0600;
+        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
+        if (!is_int($raw)) {
+            return false;
+        }
+
+        return ($raw & 0777 & ($isDir ? 0077 : 0177)) === 0;
     }
 
     private function runIo(string $operation, Closure $default): mixed

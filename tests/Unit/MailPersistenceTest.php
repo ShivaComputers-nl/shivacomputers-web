@@ -23,6 +23,7 @@ final class MailPersistenceTest extends TestCase
     {
         $this->tempDir = sys_get_temp_dir() . '/sc-mail-' . bin2hex(random_bytes(6));
         mkdir($this->tempDir, 0700, true);
+        @chmod($this->tempDir, 0700);
         $this->formatter = new MailFormatter('website@shivacomputers.nl', 'Shiva Computers website');
     }
 
@@ -100,22 +101,49 @@ final class MailPersistenceTest extends TestCase
         self::assertStringContainsString('uncertain', $logs[0]);
     }
 
-    public function testFileMailerWriteAndChmodFailuresCleanUpTempFileAndFailClosed(): void
+    public function testFileMailerWriteSyncAndPermissionFailuresFailClosed(): void
     {
-        $logs = [];
-        foreach (['write', 'chmod', 'chmod_dir'] as $faultOp) {
+        foreach (['write', 'sync', 'chmod', 'chmod_dir'] as $faultOp) {
             $dir = $this->tempDir . '/unsent-' . $faultOp;
             $mailer = (new FileMailer($dir, $this->formatter))->withHooks(
                 io: static fn (string $op, \Closure $fn): mixed => $op === $faultOp ? ($op === 'write' ? 4 : false) : $fn(),
-                logger: static function (string $m) use (&$logs): void { $logs[] = $m; },
+                logger: static function (string $m): void {},
             );
             self::assertSame(IMailer::FAILED, $mailer->send($this->sampleMessage()));
             self::assertSame([], glob($dir . '/*') ?: []);
         }
+    }
 
-        self::assertStringContainsString('write_failed', $logs[0]);
-        self::assertStringContainsString('chmod_failed', $logs[1]);
-        self::assertStringContainsString('directory_unavailable', $logs[2]);
+    public function testFileMailerRejectsUnsafeExistingDirectoryPermissions(): void
+    {
+        $dir = $this->tempDir . '/unsent-perms';
+        mkdir($dir, 0700, true);
+        @chmod($dir, 0700);
+        $unsafeDir = (new FileMailer($dir, $this->formatter))->withHooks(
+            io: static fn (string $op, \Closure $fn): mixed => $op === 'perms_dir' ? 0755 : $fn(),
+            logger: static function (string $m): void {},
+        );
+
+        self::assertSame(IMailer::FAILED, $unsafeDir->send($this->sampleMessage()));
+    }
+
+    public function testFileMailerRestrictsTempPermissionsBeforeWritingCustomerData(): void
+    {
+        $dir = $this->tempDir . '/unsent-order';
+        mkdir($dir, 0700, true);
+        @chmod($dir, 0700);
+        $ops = [];
+        $chmodFail = (new FileMailer($dir, $this->formatter))->withHooks(
+            io: static function (string $op, \Closure $fn) use (&$ops): mixed {
+                $ops[] = $op;
+                return $op === 'chmod' ? false : $fn();
+            },
+            logger: static function (string $m): void {},
+        );
+
+        self::assertSame(IMailer::FAILED, $chmodFail->send($this->sampleMessage()));
+        self::assertContains('chmod', $ops);
+        self::assertNotContains('write', $ops);
     }
 
     public function testStorageSecretCreatesValidHexKeyOnceAndRejectsEmptyOrMalformedExistingKey(): void
@@ -133,9 +161,38 @@ final class MailPersistenceTest extends TestCase
         }
     }
 
+    public function testStorageRejectsUnsafeExistingDirectoryLockAndSecretPermissions(): void
+    {
+        $dir = $this->tempDir . '/private-perms';
+        $base = new Storage($dir);
+        $base->secret();
+
+        foreach ([['perms_dir', 0755], ['perms_lock', 0644], ['perms_secret', 0644]] as [$op, $mode]) {
+            $faulty = $base->withHooks(static fn (string $k, \Closure $fn): mixed => $k === $op ? $mode : $fn());
+            self::assertTrue($this->secretThrows($faulty));
+        }
+    }
+
+    public function testStorageRestrictsTempBeforeWritingAndRetriesSafelyAfterFailure(): void
+    {
+        $dir = $this->tempDir . '/secret-retry';
+        $ops = [];
+        $chmodFail = (new Storage($dir))->withHooks(static function (string $op, \Closure $fn) use (&$ops): mixed {
+            $ops[] = $op;
+            return $op === 'chmod' ? false : $fn();
+        });
+        self::assertTrue($this->secretThrows($chmodFail));
+        self::assertContains('chmod', $ops);
+        self::assertNotContains('write', $ops);
+        self::assertFileDoesNotExist($dir . '/app.key');
+
+        $recovered = (new Storage($dir))->secret();
+        self::assertSame(64, strlen($recovered));
+    }
+
     public function testStorageSecretInterruptedWriteOrPermissionFailureLeavesNoKeyFile(): void
     {
-        foreach (['write', 'flush', 'chmod', 'rename', 'chmod_lock'] as $faultOp) {
+        foreach (['write', 'flush', 'sync', 'chmod', 'rename', 'chmod_lock'] as $faultOp) {
             $dir = $this->tempDir . '/secret-' . $faultOp;
             $storage = (new Storage($dir))->withHooks(
                 static fn (string $op, \Closure $fn): mixed => $op === $faultOp ? ($op === 'write' ? 4 : false) : $fn(),

@@ -10,8 +10,8 @@ use JsonException;
 
 /**
  * Allows bounded submissions per visitor per window using exclusive lock serialization,
- * crash-consistent temp-file/rename persistence, and fail-closed integrity checks.
- * Visitor identifiers are stored only as keyed HMAC-SHA256 digests and pruned on write.
+ * process-crash-consistent temp-file/rename persistence, strict permission validation, and fail-closed I/O.
+ * Visitor identifiers are stored only as keyed cryptographic HMAC-SHA256 digests and pruned on write.
  */
 final class FileRateLimiter implements IRateLimiter
 {
@@ -42,6 +42,9 @@ final class FileRateLimiter implements IRateLimiter
 
     public function attempt(string $visitor): string
     {
+        if (!$this->validatePrivateDirectory(dirname($this->file))) {
+            return self::UNAVAILABLE;
+        }
         $lockHandle = $this->openLockHandle();
         if ($lockHandle === null) {
             return self::UNAVAILABLE;
@@ -55,19 +58,56 @@ final class FileRateLimiter implements IRateLimiter
         }
     }
 
+    private function validatePrivateDirectory(string $directory): bool
+    {
+        clearstatcache(true, $directory);
+        if (is_link($directory) || !is_dir($directory)) {
+            $this->logFailure('invalid_directory');
+
+            return false;
+        }
+        if (!$this->isSafeMode('perms_dir', $directory, true)) {
+            $this->logFailure('unsafe_directory_permissions');
+
+            return false;
+        }
+
+        return true;
+    }
+
     /** @return resource|null */
     private function openLockHandle()
     {
         $lockFile = $this->file . '.lock';
-        $isNew = !file_exists($lockFile);
-        $handle = $this->runIo('open', fn () => @fopen($lockFile, 'c+'));
-        if (!is_resource($handle)) {
-            $this->logFailure('open_failed');
+        clearstatcache(true, $lockFile);
+        if (is_link($lockFile) || (file_exists($lockFile) && !is_file($lockFile))) {
+            $this->logFailure('invalid_lock_file');
 
             return null;
         }
-        if ($isNew && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
+        $existed = file_exists($lockFile);
+        $handle = $this->runIo('open', fn () => @fopen($lockFile, 'c+'));
+
+        return is_resource($handle) ? $this->protectNewLockHandle($handle, $lockFile, $existed) : $this->failOpen();
+    }
+
+    /** @return null */
+    private function failOpen()
+    {
+        $this->logFailure('open_failed');
+
+        return null;
+    }
+
+    /**
+     * @param resource $handle
+     * @return resource|null
+     */
+    private function protectNewLockHandle($handle, string $lockFile, bool $existed)
+    {
+        if (!$existed && $this->runIo('chmod_lock', fn (): bool => @chmod($lockFile, 0600)) !== true) {
             fclose($handle);
+            @unlink($lockFile);
             $this->logFailure('chmod_lock_failed');
 
             return null;
@@ -84,13 +124,15 @@ final class FileRateLimiter implements IRateLimiter
 
             return self::UNAVAILABLE;
         }
+        if (!$this->isSafeMode('perms_lock', $this->file . '.lock', false)) {
+            $this->logFailure('unsafe_lock_permissions');
 
-        $entries = $this->loadCommittedEntries();
-        if ($entries === null) {
             return self::UNAVAILABLE;
         }
 
-        return $this->applyQuotaAndPersist($entries, $visitorKey);
+        $entries = $this->loadCommittedEntries();
+
+        return $entries === null ? self::UNAVAILABLE : $this->applyQuotaAndPersist($entries, $visitorKey);
     }
 
     /** @param array<string, list<int>> $entries */
@@ -118,6 +160,11 @@ final class FileRateLimiter implements IRateLimiter
         }
         if (is_link($this->file) || !is_file($this->file)) {
             $this->logFailure('invalid_file');
+
+            return null;
+        }
+        if (!$this->isSafeMode('perms_file', $this->file, false)) {
+            $this->logFailure('unsafe_file_permissions');
 
             return null;
         }
@@ -264,14 +311,31 @@ final class FileRateLimiter implements IRateLimiter
         }
 
         try {
-            return $this->writeFlushAndProtect($handle, $tempFile, $payload);
+            return $this->protectWriteAndSync($handle, $tempFile, $payload);
         } finally {
             fclose($handle);
         }
     }
 
     /** @param resource $handle */
-    private function writeFlushAndProtect($handle, string $tempFile, string $payload): bool
+    private function protectWriteAndSync($handle, string $tempFile, string $payload): bool
+    {
+        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
+            $this->logFailure('chmod_failed');
+
+            return false;
+        }
+        if (!$this->isSafeMode('perms_temp', $tempFile, false)) {
+            $this->logFailure('unsafe_temp_permissions');
+
+            return false;
+        }
+
+        return $this->writeFlushAndSync($handle, $payload);
+    }
+
+    /** @param resource $handle */
+    private function writeFlushAndSync($handle, string $payload): bool
     {
         if ($this->runIo('write', fn () => fwrite($handle, $payload)) !== strlen($payload)) {
             $this->logFailure('write_failed');
@@ -283,8 +347,8 @@ final class FileRateLimiter implements IRateLimiter
 
             return false;
         }
-        if ($this->runIo('chmod', fn (): bool => @chmod($tempFile, 0600)) !== true) {
-            $this->logFailure('chmod_failed');
+        if ($this->runIo('sync', fn (): bool => function_exists('fsync') ? @fsync($handle) : true) !== true) {
+            $this->logFailure('sync_failed');
 
             return false;
         }
@@ -302,6 +366,18 @@ final class FileRateLimiter implements IRateLimiter
         }
 
         return true;
+    }
+
+    private function isSafeMode(string $op, string $path, bool $isDir): bool
+    {
+        clearstatcache(true, $path);
+        $fallback = $isDir ? 0700 : 0600;
+        $raw = $this->runIo($op, fn () => PHP_OS_FAMILY === 'Windows' ? $fallback : @fileperms($path));
+        if (!is_int($raw)) {
+            return false;
+        }
+
+        return ($raw & 0777 & ($isDir ? 0077 : 0177)) === 0;
     }
 
     private function visitorHash(string $visitor): string

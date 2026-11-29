@@ -17,6 +17,7 @@ final class FileRateLimiterTest extends TestCase
     {
         $this->tempDir = sys_get_temp_dir() . '/sc-rl-' . bin2hex(random_bytes(6));
         mkdir($this->tempDir, 0700, true);
+        @chmod($this->tempDir, 0700);
         $this->secret = bin2hex(random_bytes(32));
     }
 
@@ -123,7 +124,7 @@ final class FileRateLimiterTest extends TestCase
         self::assertSame(IRateLimiter::ALLOWED, $base->attempt('198.51.100.17'));
         $committedBefore = (string) file_get_contents($file);
 
-        foreach (['write', 'flush', 'chmod', 'rename'] as $faultOp) {
+        foreach (['write', 'flush', 'sync', 'chmod', 'rename'] as $faultOp) {
             $faulty = $this->limiterWithFault($file, $faultOp, 30_000);
             self::assertSame(IRateLimiter::UNAVAILABLE, $faulty->attempt('198.51.100.17'));
             self::assertSame($committedBefore, (string) file_get_contents($file));
@@ -134,16 +135,53 @@ final class FileRateLimiterTest extends TestCase
         self::assertSame(IRateLimiter::LIMITED, $base->attempt('198.51.100.17'));
     }
 
-    public function testLockChmodFailureFailsClosedAndLogsSanitizedReason(): void
+    public function testUnsafeExistingDirectoryLockAndStatePermissionsFailClosed(): void
     {
-        $logs = [];
-        $limiter = (new FileRateLimiter($this->tempDir . '/perm.json', $this->secret))->withHooks(
+        $file = $this->tempDir . '/perm-check.json';
+        self::assertSame(IRateLimiter::ALLOWED, (new FileRateLimiter($file, $this->secret))->attempt('198.51.100.18'));
+        $checks = [['perms_dir', 0755], ['perms_lock', 0644], ['perms_file', 0644]];
+
+        foreach ($checks as [$op, $unsafeMode]) {
+            $limiter = (new FileRateLimiter($file, $this->secret))->withHooks(
+                io: static fn (string $k, \Closure $fn): mixed => $k === $op ? $unsafeMode : $fn(),
+                logger: static function (string $m): void {},
+            );
+            self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
+        }
+    }
+
+    public function testLockChmodFailureCleansLockAndRetryStillEnforcesPermissions(): void
+    {
+        $file = $this->tempDir . '/retry.json';
+        $failing = (new FileRateLimiter($file, $this->secret))->withHooks(
             io: static fn (string $op, \Closure $fn): mixed => $op === 'chmod_lock' ? false : $fn(),
-            logger: static function (string $m) use (&$logs): void { $logs[] = $m; },
+            logger: static function (string $m): void {},
+        );
+        self::assertSame(IRateLimiter::UNAVAILABLE, $failing->attempt('198.51.100.19'));
+        self::assertFileDoesNotExist($file . '.lock');
+
+        file_put_contents($file . '.lock', '');
+        $unsafeRetry = (new FileRateLimiter($file, $this->secret))->withHooks(
+            io: static fn (string $op, \Closure $fn): mixed => $op === 'perms_lock' ? 0644 : $fn(),
+            logger: static function (string $m): void {},
+        );
+        self::assertSame(IRateLimiter::UNAVAILABLE, $unsafeRetry->attempt('198.51.100.19'));
+    }
+
+    public function testTempFilePermissionsAreRestrictedBeforeWritingQuotaPayload(): void
+    {
+        $ops = [];
+        $limiter = (new FileRateLimiter($this->tempDir . '/order.json', $this->secret))->withHooks(
+            io: static function (string $op, \Closure $fn) use (&$ops): mixed {
+                $ops[] = $op;
+                return $op === 'chmod' ? false : $fn();
+            },
+            logger: static function (string $m): void {},
         );
 
-        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.18'));
-        self::assertStringContainsString('chmod_lock_failed', $logs[0]);
+        self::assertSame(IRateLimiter::UNAVAILABLE, $limiter->attempt('198.51.100.20'));
+        self::assertContains('chmod', $ops);
+        self::assertNotContains('write', $ops);
     }
 
     public function testParallelProcessesNeverExceedConfiguredQuota(): void
