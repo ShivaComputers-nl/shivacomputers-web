@@ -10,7 +10,9 @@ Applies to `shivacomputers.nl` on STRATO PowerWeb Advanced. The owner is the rel
 ├── releases/<commit>/          one folder per release; never changed after upload
 │   ├── .htaccess               denies the web everything outside public/ (403)
 │   └── public/                 the domain points here; release.txt holds <commit>
-└── shared/storage/             form key, rate limits, unsent messages (0700)
+└── shared/
+    ├── .htaccess               denies the web everything inside shared/ (403)
+    └── storage/                form key, rate limits, unsent messages (0700)
 ```
 
 The app chooses `shared/storage` automatically when it runs from `releases/<commit>/` and that folder exists (`storage_path()` in `src/helpers.php`).
@@ -33,18 +35,19 @@ Why this layout: the deploy account `stu12140794` is SFTP-only, so there is no S
 2. Approve the `production` deployment when GitHub asks.
 3. Wait for the run to pass. The summary prints the folder: `/Shivacomputers/releases/<commit>/public`. The live site has not changed yet.
 4. **First release only: move storage.** STRATO panel → Webspace → open `Shivacomputers/shivacomputers-live`. Move the contents of `storage` into `Shivacomputers/shared/storage`, which the upload created. Do this right before step 5: contact-form messages sent in between stay in the old folder, so check it once more after the switch.
-5. Switch: STRATO panel → Domeinbeheer → `shivacomputers.nl` → Instellingen → Forward instellen → Intern → choose `Shivacomputers/releases/<commit>/public` → Opslaan.
+5. Switch: STRATO panel → Domeinbeheer → `shivacomputers.nl` → Instellingen → Forward instellen → Intern → choose `Shivacomputers/releases/<commit>/public` → Opslaan. Also verify `www.shivacomputers.nl` either forwards to `shivacomputers.nl` or points to the same release folder.
 6. Run the workflow again with the same inputs and `action`: `smoke`. It checks:
-   - `https://shivacomputers.nl/release.txt` shows the new commit;
-   - the main pages return 200;
-   - private files of the release return 403 through the technical host name.
+   - `https://shivacomputers.nl/release.txt` and `https://www.shivacomputers.nl/release.txt` show the new commit;
+   - all 32 canonical EN/NL pages, `/sitemap.xml` and `/robots.txt` return 200;
+   - `/`, `/help`, `/hulp` return 302, unknown/private apex paths return 404, and required security headers are present;
+   - private files under both `releases/<commit>/` and `shared/storage/` return 403 through the technical host name.
 7. Open the home page, one page in Dutch and the contact page in a browser. Send no test form unless that check is planned separately.
 
 ## Rollback
 
 If the smoke check fails or the site looks wrong:
 
-1. STRATO panel → shivacomputers.nl → Forward instellen → Intern → choose the previous folder, `Shivacomputers/releases/<previous commit>/public`. For the first release, the previous folder is `Shivacomputers/shivacomputers-live/public`.
+1. STRATO panel → `shivacomputers.nl` (and `www.shivacomputers.nl` if mapped separately) → Forward instellen → Intern → choose the previous folder, `Shivacomputers/releases/<previous commit>/public`. For the first release, the previous folder is `Shivacomputers/shivacomputers-live/public`.
 2. Click Opslaan and reload the site. Storage is shared, so messages and the form key are kept.
 3. For the first release only: if you roll back to `shivacomputers-live`, move the storage contents back into `shivacomputers-live/storage`.
 4. Record what failed. Fix it with a new pull request; never edit a release folder by hand.
