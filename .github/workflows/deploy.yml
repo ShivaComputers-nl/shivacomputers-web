@@ -48,8 +48,10 @@ env:
   # the upload stops instead of sending the password to an unknown server.
   SFTP_HOST_KEY_FINGERPRINT: SHA256:1gx2w8Rtv3wCgi7Jh8myf/KVd72cRQbow03UP8P095Q
   RELEASES_DIR: releases
+  SHARED_DIR: shared
   SHARED_STORAGE_DIR: shared/storage
   SITE_URL: https://shivacomputers.nl
+  WWW_URL: https://www.shivacomputers.nl
 
 jobs:
   preflight:
@@ -95,6 +97,7 @@ jobs:
 
       - name: Set file permissions
         run: |
+          chmod 644 .htaccess
           find config data public shiva-nav src translations vendor -type d -exec chmod 755 {} +
           find config data public shiva-nav src translations vendor -type f -exec chmod 644 {} +
 
@@ -139,8 +142,11 @@ jobs:
           set net:timeout 30
           mkdir -p -f $SHARED_STORAGE_DIR
           chmod 700 $SHARED_STORAGE_DIR
-          mkdir -p $target
+          put .htaccess -o $SHARED_DIR/.htaccess
+          chmod 644 $SHARED_DIR/.htaccess
+          mkdir -p -f $target
           put .htaccess -o $target/.htaccess
+          chmod 644 $target/.htaccess
           mirror --reverse --verbose=1 config       $target/config
           mirror --reverse --verbose=1 data         $target/data
           mirror --reverse --verbose=1 translations $target/translations
@@ -151,20 +157,23 @@ jobs:
           bye
           EOF
 
-      - name: Verify the uploaded file count
+      - name: Verify the uploaded file count and shared .htaccess
         env:
           LFTP_PASSWORD: ${{ secrets.STRATO_SFTP_PASSWORD }}
           RELEASE: ${{ github.sha }}
         run: |
+          set -o pipefail
           expected=$(( $(find config data translations vendor shiva-nav src public -type f | wc -l) + 1 ))
           actual=$(lftp --env-password -u "$SFTP_USER" "sftp://$SFTP_HOST" \
-            -e "set sftp:connect-program 'ssh -a -x -o StrictHostKeyChecking=yes -o UpdateHostKeys=no'; find $RELEASES_DIR/$RELEASE; bye" \
+            -e "set sftp:connect-program 'ssh -a -x -o StrictHostKeyChecking=yes -o UpdateHostKeys=no'; set cmd:fail-exit yes; find $RELEASES_DIR/$RELEASE; bye" \
             | grep -v '/$' | wc -l)
           echo "Files expected: $expected, found on STRATO: $actual"
           if [ "$expected" != "$actual" ]; then
             echo "::error::Upload is incomplete. Do not switch the domain to this release."
             exit 1
           fi
+          lftp --env-password -u "$SFTP_USER" "sftp://$SFTP_HOST" \
+            -e "set sftp:connect-program 'ssh -a -x -o StrictHostKeyChecking=yes -o UpdateHostKeys=no'; set cmd:fail-exit yes; cls -1 $SHARED_DIR/.htaccess; bye"
 
       - name: Next step for the owner
         env:
@@ -175,9 +184,10 @@ jobs:
             echo ""
             echo "1. STRATO panel → Domeinbeheer → shivacomputers.nl → Instellingen → Forward intern."
             echo "2. Choose the folder: /Shivacomputers/$RELEASES_DIR/$RELEASE/public and click Opslaan."
-            echo "3. Run this workflow again with action = smoke and the same commit."
+            echo "3. Verify www.shivacomputers.nl either redirects to shivacomputers.nl or points to the same release folder."
+            echo "4. Run this workflow again with action = smoke and the same commit."
             echo ""
-            echo "Rollback: point shivacomputers.nl back at the previous folder (see the runbook)."
+            echo "Rollback: point shivacomputers.nl (and www if mapped separately) back at the previous folder (see the runbook)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
@@ -188,28 +198,84 @@ jobs:
       TECH_HOST: http://59923623.swh.strato-hosting.eu
       RELEASE: ${{ github.sha }}
     steps:
-      - name: Check that this release is live
+      - name: Check that this release is live on apex and www
         run: |
           live=$(curl -fsS --max-time 15 "$SITE_URL/release.txt" | tr -d '[:space:]')
-          echo "Live release: $live (expected $RELEASE)"
+          echo "Live apex release: $live (expected $RELEASE)"
           [ "$live" = "$RELEASE" ] || { echo "::error::shivacomputers.nl does not serve this release yet."; exit 1; }
+          www_live=$(curl -fsSL --max-time 15 "$WWW_URL/release.txt" | tr -d '[:space:]')
+          echo "Live www release: $www_live (expected $RELEASE)"
+          [ "$www_live" = "$RELEASE" ] || { echo "::error::www.shivacomputers.nl does not serve this release yet."; exit 1; }
 
-      - name: Check the public pages and private paths
+      - name: Check all 32 canonical pages, redirects, headers and private paths
         run: |
           check() {
             code=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "$1")
             echo "$1 -> $code (expected $2)"
             [ "$code" = "$2" ]
           }
-          private="$TECH_HOST/Shivacomputers/releases/$RELEASE"
           failed=0
-          for path in /en /nl /en/services /en/remote-support /en/contact /sitemap.xml /robots.txt; do
-            check "$SITE_URL$path" 200 || failed=1
+
+          # All 32 canonical EN/NL routes (16 logical pages x 2 languages)
+          for lang in en nl; do
+            for suffix in \
+              "" \
+              "/services" \
+              "/portfolio" \
+              "/about" \
+              "/contact" \
+              "/privacy" \
+              "/remote-support" \
+              "/software-development" \
+              "/software-development/websites" \
+              "/software-development/web-applications" \
+              "/software-development/custom-software" \
+              "/software-development/automation" \
+              "/computer-support" \
+              "/computer-support/assist" \
+              "/computer-support/recovery" \
+              "/computer-support/repair-services"
+            do
+              check "$SITE_URL/$lang$suffix" 200 || failed=1
+            done
           done
+
+          # SEO endpoints, redirects, 404s, and apex private-path isolation
+          check "$SITE_URL/sitemap.xml" 200 || failed=1
+          check "$SITE_URL/robots.txt" 200 || failed=1
+          check "$SITE_URL/" 302 || failed=1
+          check "$SITE_URL/help" 302 || failed=1
+          check "$SITE_URL/hulp" 302 || failed=1
+          check "$SITE_URL/en/does-not-exist-smoke" 404 || failed=1
           check "$SITE_URL/config/app.php" 404 || failed=1
-          for path in config/app.php vendor/autoload.php data/projects.php src/; do
-            check "$private/$path" 403 || failed=1
+          check "$SITE_URL/storage/app.key" 404 || failed=1
+
+          # Required security headers on /en
+          headers=$(curl -fsS -D - -o /dev/null --max-time 15 "$SITE_URL/en" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+          for expected_hdr in \
+            "x-content-type-options: nosniff" \
+            "x-frame-options: deny" \
+            "referrer-policy: strict-origin-when-cross-origin" \
+            "content-security-policy:"
+          do
+            if printf '%s\n' "$headers" | grep -Fq "$expected_hdr"; then
+              echo "Header OK: $expected_hdr"
+            else
+              echo "::error::Missing expected security header on /en: $expected_hdr"
+              failed=1
+            fi
           done
+
+          # STRATO technical host: deny private files in BOTH releases/<commit>/ and shared/storage/
+          private_release="$TECH_HOST/Shivacomputers/releases/$RELEASE"
+          for path in config/app.php vendor/autoload.php data/projects.php src/; do
+            check "$private_release/$path" 403 || failed=1
+          done
+          private_shared="$TECH_HOST/Shivacomputers/$SHARED_DIR"
+          for path in "" "storage/" "storage/app.key" "storage/rate-limit.json"; do
+            check "$private_shared/$path" 403 || failed=1
+          done
+
           if [ "$failed" != 0 ]; then
             echo "::error::Smoke check failed. Roll back: point shivacomputers.nl at the previous release folder."
           fi

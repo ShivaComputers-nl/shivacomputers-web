@@ -1,10 +1,10 @@
 # Shiva Computers — Continuation checkpoint
 
-## Current checkpoint (29 November 2026, SC-WEB-DEPLOY-001)
+## Current checkpoint (3 December 2026, SC-WEB-DEPLOY-001)
 
 | Item | State |
 |---|---|
-| `develop` | R04 redesign integrated; PR #14 (manual-only deploy, PHP 8.2/8.3/8.5 CI) merged; PR #15 (release folders, shared storage, root `.htaccess` deny) in review |
+| `develop` | R04 redesign integrated; PR #14 (manual-only deploy, PHP 8.2/8.3/8.5 CI), PR #15 (release folders, shared storage, root `.htaccess` deny), and PR #16 (pre-launch docs cleanup) merged; `shared/.htaccess`, upload retry/pipefail, and full 32-route + `shared/storage` smoke hardening added; Draft PR #17 (`develop` → `main`) staged |
 | `main` / live | `9e18f6ac194a3e43205b2c243c821d5430cdfba0`, pre-redesign; `Deploy to STRATO` disabled |
 | GitHub protection | `production` environment: required reviewer, no admin bypass, `main` only, `STRATO_SFTP_PASSWORD` environment-scoped (rotated 29 Nov). `Protect main` requires the three `phpunit (PHP x.y)` checks |
 | STRATO (B1) | PowerWeb Advanced; PHP 8.5; deploy user SFTP-only; BackupControl daily; AVV signed 16-06-2026. Sibling domains moved off the webspace root on 29 Nov; the technical host name is covered by the root `.htaccess` in PR #15 and a support request |
