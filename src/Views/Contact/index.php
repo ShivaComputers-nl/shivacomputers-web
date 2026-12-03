@@ -2,7 +2,7 @@
 /**
  * @var App\ViewModels\PageViewModel $page
  * @var App\Framework\PageTranslator $t
- * @var array{token: string, sent: bool, old: array<string, string>, errors: array<string, string>, alert: ?string, honeypot: string} $form
+ * @var array{token: string, sent: bool, stored: bool, old: array<string, string>, errors: array<string, string>, alert: ?string, honeypot: string} $form
  */
 $business = $page->business;
 $old = $form['old'];
@@ -23,6 +23,11 @@ $errors = $form['errors'];
             <div class="form-alert form-alert--success" role="status" tabindex="-1">
                 <p><strong><?= e($t->text('contact.sent_title')) ?></strong></p>
                 <p><?= e($t->text('contact.sent_text')) ?></p>
+            </div>
+<?php elseif ($form['stored']): ?>
+            <div class="form-alert form-alert--warning" role="status" tabindex="-1">
+                <p><strong><?= e($t->text('contact.stored_title')) ?></strong></p>
+                <p><?= e($t->text('contact.stored_text')) ?></p>
             </div>
 <?php else: ?>
 <?php if ($form['alert'] !== null): ?>

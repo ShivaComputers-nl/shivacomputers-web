@@ -72,20 +72,20 @@ return [
             'en' => 'Static, responsive information website about Koningin Beatrixpark, made with semantic HTML and CSS.',
         ],
     ],
-           [
-           'name' => 'Bid Shop',
+    [
+        'name' => 'Bid Shop',
         'image' => '/assets/img/projects/bid-shop.jpg',
         'imageAlt' => [
             'nl' => 'Bid Shop in de browser: de lijst met veilingen en een veiling met het huidige bod en een aftelklok.',
             'en' => 'Bid Shop in the browser: the list of auctions, and an auction with the current bid and a countdown timer.',
         ],
-           'repository' => 'https://github.com/Shiva721254/Web-Shop-Bidding',
-           'stack' => ['Vue 3', 'PHP', 'MariaDB', 'JWT'],
-           'featured' => false,
-           'label' => ['nl' => 'Individueel studieproject', 'en' => 'Individual study project'],
-           'description' => [
-               'nl' => 'Webshop waar klanten producten kopen tegen een vaste prijs of bieden op veilingen, met inloggen en een aparte REST API.',
-               'en' => 'Web shop where customers buy products at a fixed price or bid on auctions, with login and a separate REST API.',
-           ],
-       ],
+        'repository' => 'https://github.com/Shiva721254/Web-Shop-Bidding',
+        'stack' => ['Vue 3', 'PHP', 'MariaDB', 'JWT'],
+        'featured' => false,
+        'label' => ['nl' => 'Individueel studieproject', 'en' => 'Individual study project'],
+        'description' => [
+            'nl' => 'Webshop waar klanten producten kopen tegen een vaste prijs of bieden op veilingen, met inloggen en een aparte REST API.',
+            'en' => 'Web shop where customers buy products at a fixed price or bid on auctions, with login and a separate REST API.',
+        ],
+    ],
 ];

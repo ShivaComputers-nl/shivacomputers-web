@@ -8,6 +8,14 @@ use App\Models\ContactMessage;
 
 interface IMailer
 {
-    /** Returns false when the message could not be handed over for delivery. */
-    public function send(ContactMessage $message): bool;
+    public const ACCEPTED_BY_TRANSPORT = 'accepted_by_transport';
+    public const STORED_FALLBACK = 'stored_fallback';
+    public const UNCERTAIN = 'uncertain';
+    public const FAILED = 'failed';
+
+    /**
+     * Attempts delivery or fallback persistence and returns a truthful outcome constant.
+     * Transport acceptance does not guarantee recipient inbox delivery.
+     */
+    public function send(ContactMessage $message): string;
 }

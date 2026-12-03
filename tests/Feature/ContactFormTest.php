@@ -67,11 +67,27 @@ final class ContactFormTest extends TestCase
         self::assertSame('/en/contact?sent=1#contact-form', $response->headers['Location']);
     }
 
-    public function testThankYouMessageAfterSending(): void
+    public function testInvalidTokenReturns422InsteadOfApparentSuccess(): void
     {
-        $response = $this->send(new Request('GET', '/en/contact', query: ['sent' => '1']));
+        $response = $this->send(new Request('POST', '/en/contact', [
+            'name' => 'Jan de Vries',
+            'email' => 'jan@example.com',
+            'message' => 'Valid message with tampered token.',
+            'form_token' => '12345.deadbeef',
+        ], ip: '203.0.113.10'));
 
-        self::assertStringContainsString('Thank you, your message has been sent.', $response->body);
-        self::assertStringNotContainsString('<form class="contact-form"', $response->body);
+        self::assertSame(422, $response->status);
+        self::assertStringContainsString('form verification check did not match', $response->body);
+    }
+
+    public function testThankYouAndStoredFallbackMessagesRenderTruthfully(): void
+    {
+        $sent = $this->send(new Request('GET', '/en/contact', query: ['sent' => '1']));
+        $stored = $this->send(new Request('GET', '/en/contact', query: ['stored' => '1']));
+
+        self::assertStringContainsString('Thank you. Your message has been accepted for delivery.', $sent->body);
+        self::assertStringNotContainsString('<form class="contact-form"', $sent->body);
+        self::assertStringContainsString('Your message has been saved for follow-up.', $stored->body);
+        self::assertStringContainsString('form-alert--warning', $stored->body);
     }
 }
