@@ -1,0 +1,40 @@
+name: VPS rehearsal
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic backup and restore
+        run: bash ops/vps/test-recovery.sh
+      - name: Test alert thresholds
+        run: bash ops/vps/test-health.sh
+      - name: Build and verify disposable website
+        env:
+          REVISION: ${{ github.sha }}
+          COMPOSE_FILE: ops/vps/compose.yaml
+        run: |
+          set -euo pipefail
+          docker compose config --quiet
+          docker compose build
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d
+          base=http://127.0.0.1:18083
+          curl --retry 8 --retry-connrefused --retry-delay 2 -fsS "$base/release.txt" -o /tmp/revision
+          test "$(cat /tmp/revision)" = "$REVISION"
+          docker compose exec -T web sh -c 'test "$MAIL_TRANSPORT" = file'
+          docker compose exec -T -u www-data web test -w /var/lib/shiva-contact
+          for lang in en nl; do
+            curl -fsS "$base/$lang" -o /tmp/home
+            grep -Fq 'https://boekhouding.shivacomputers.nl' /tmp/home
+            curl -fsS "$base/$lang/contact" -o /tmp/contact
+            grep -iq '<form' /tmp/contact
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/config/app.php")" = 404
