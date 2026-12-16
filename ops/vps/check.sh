@@ -17,7 +17,7 @@ for host in shivacomputers.nl www.shivacomputers.nl; do
     fi
     for language in en nl; do
         page=$(fetch "$origin/$language")
-        printf '%s' "$page" | grep -Fq 'href="https://boekhouding.shivacomputers.nl"'
+        printf '%s' "$page" | grep -Fq '<footer class="site-footer">'
         contact=$(fetch "$origin/$language/contact")
         printf '%s' "$contact" | grep -iq '<form'
     done
