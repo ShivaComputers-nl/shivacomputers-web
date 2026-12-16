@@ -1,0 +1,32 @@
+name: sc-web-rehearsal
+services:
+  web:
+    image: sc-web:${REVISION:?reviewed Git SHA required}
+    build:
+      context: ../..
+      dockerfile: ops/vps/Dockerfile
+      args:
+        REVISION: ${REVISION:?reviewed Git SHA required}
+    ports:
+      - "127.0.0.1:18083:80"
+    environment:
+      APP_ENV: production
+      APP_URL: https://shivacomputers.nl
+      CONTENT_APPROVED: "false"
+      MAIL_TRANSPORT: file
+      STORAGE_PATH: /var/lib/shiva-contact
+    volumes:
+      - rehearsal:/var/lib/shiva-contact
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+      - /run/apache2:rw,noexec,nosuid,nodev,size=4m,mode=0755
+      - /run/lock/apache2:rw,noexec,nosuid,nodev,size=4m,mode=0755
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.75
+    pids_limit: 100
+    restart: "no"
+volumes:
+  rehearsal:

@@ -1,14 +1,13 @@
 # Shiva Computers — Agent instructions
 
-**Current state (29 November 2026, after SC-WEB-DEPLOY-001 PRs #14 and #15).** The R04 redesign is integrated in `develop`. Production deploys are manual only, use release folders, and are approved through the `production` environment (required reviewer, secret scoped to `production`). `main` requires `phpunit (PHP 8.2/8.3/8.5)`. STRATO account evidence (B1) is recorded. Live is still the pre-redesign `main` `9e18f6ac`. Release steps: [PRODUCTION-RELEASE-RUNBOOK](docs/PRODUCTION-RELEASE-RUNBOOK.md). Open before launch: owner content and legal review of the privacy page, manual Safari/device/screen-reader checks, and the first release in an owner-chosen window.
-
-**Checkpoint SC-WEB-RELEASE-001 R04 (29 November 2026).** Bounded local remediation, final security closeout (`R04-F01`–`R04-F03`), isolated Linux Docker PHP `8.2`/`8.3`/`8.5` verification, and release preparation completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`). The redesign and `SC-WEB-RELEASE-001` R04 candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production STRATO hosting remain unchanged. Independent ChatGPT review and explicit owner release grants remain pending. Historical sections marked *baseline* or *SC-WEB-R02* are retained as provenance; current readiness and evidence are in [`docs/RELEASE-READINESS.md`](docs/RELEASE-READINESS.md), [`docs/STRATO-DEPLOYMENT-SAFETY.md`](docs/STRATO-DEPLOYMENT-SAFETY.md), [`docs/CONTENT-APPROVAL.md`](docs/CONTENT-APPROVAL.md), and [`docs/WEBSITE_ACCEPTANCE.md`](docs/WEBSITE_ACCEPTANCE.md).
-
-## Current checkpoint (read this first)
-
-- SC-MASTER-001 P01–P05 is **complete** and merged into `develop`. Do not repeat or re-plan those packages.
-- `SC-WEB-RELEASE-001` hardened contact security/reliability (`F01`–`F04`), clarified the `content_approved` vs `redesign_content_approval` contract (`F05`), documented STRATO deployment/rollback safety (`F06`–`F07`) with local synthetic rehearsal, audited all five `ShivaComputers-nl` repositories read-only, refreshed `shiva-nav/README.md`, and enforced `SC-STD-001` across all changed/new code.
-- The site is **not deployed**. Remaining work consists of independent ChatGPT review, owner content/rights/legal sign-off, manual Safari/device/screen-reader checks, live STRATO hosting verification, and explicit owner integration/deployment authorization. See [HANDOFF](HANDOFF.md) and [release readiness](docs/RELEASE-READINESS.md). Any further code change requires a new scoped grant naming exact paths.
+**16 December 2026 • Production is live on the STRATO VPS.** Read the
+[Phase 1 handover](ops/vps/README.md) and [cutover record](docs/STRATO-VPS-MIGRATION-2026-12-16.md)
+before changing the site. PowerWeb retains mail, Bookkeeping and rollback hosting.
+The live release is based on 5ccd581 plus the verified three-file footer patch.
+The reconciliation commit d67e6f8 includes those source changes. This does not
+mean a new image has been built or deployed. Keep production releases manual.
+Earlier pre-launch and PowerWeb notes below are historical wherever they conflict.
+Do not use the PowerWeb workflow to update the VPS.
 
 ## Mandatory engineering standard (`SC-STD-001`)
 

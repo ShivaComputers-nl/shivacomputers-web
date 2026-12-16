@@ -1,12 +1,17 @@
 # Shiva Computers Website
 
-**Current state (29 November 2026, after SC-WEB-DEPLOY-001 PRs #14 and #15).** The R04 redesign is integrated in `develop`. Production deploys are manual only, use release folders, and are approved through the `production` environment (required reviewer, secret scoped to `production`). `main` requires `phpunit (PHP 8.2/8.3/8.5)`. STRATO account evidence (B1) is recorded. Live is still the pre-redesign `main` `9e18f6ac`. Release steps: [PRODUCTION-RELEASE-RUNBOOK](docs/PRODUCTION-RELEASE-RUNBOOK.md). Open before launch: owner content and legal review of the privacy page, manual Safari/device/screen-reader checks, and the first release in an owner-chosen window.
-
-A bilingual PHP 8.2+ website for ShivaComputers.nl, built with layered MVC, Composer, FastRoute and file-backed repositories. **Checkpoint SC-WEB-RELEASE-001 (28 November 2026).** Bounded local security/reliability hardening (`F01`–`F05`), deployment safety planning (`F06`–`F07`), five-repository read-only coordination, and `SC-STD-001` compliance were completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`). The redesign and `SC-WEB-RELEASE-001` candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production remain unchanged; independent ChatGPT acceptance and explicit owner release grants remain pending. Historical *baseline* and *SC-WEB-R02* notes are kept as provenance.
+**16 December 2026 • Production is live on the STRATO VPS.** Read the
+[Phase 1 handover](ops/vps/README.md) and [cutover record](docs/STRATO-VPS-MIGRATION-2026-12-16.md)
+before changing the site. PowerWeb retains mail, Bookkeeping and rollback hosting.
+The live release is based on 5ccd581 plus the verified three-file footer patch.
+The reconciliation commit d67e6f8 includes those source changes. This does not
+mean a new image has been built or deployed. Keep production releases manual.
+Earlier pre-launch and PowerWeb notes below are historical wherever they conflict.
+Do not use the PowerWeb workflow to update the VPS.
 
 ## Business direction
 
-Approved target: two equal divisions, Software Design & Development (blue) and Computer Repair & Support (green). Support includes Shiva Assist, Shiva Recovery (including existing Shiva Rescue OS) and Shiva Remote. Private infrastructure and internal tooling are strictly excluded from the public website. Separate product release gates apply. This candidate is local and not yet live.
+Approved target: two equal divisions, Software Design & Development (blue) and Computer Repair & Support (green). Support includes Shiva Assist, Shiva Recovery (including existing Shiva Rescue OS) and Shiva Remote. Private infrastructure and internal tooling are strictly excluded from the public website. Separate product release gates apply. The public website is live. Separate product availability must be verified independently.
 
 ## Documentation index
 
@@ -89,6 +94,8 @@ Product enum and ProductLinks drive cards; shiva-nav/menu.php independently driv
 
 `REMOTE_SUPPORT_URL` overrides the setting; development example http://localhost:8081. Existing validation requires origin only, rejects credentials/path/query/fragment, allows local HTTP only in development; unsafe portal disables link. Shortcuts use 302 and no-store. No automatic remote connection. Portal must pass production gate before configuration; explicit customer consent/control preserved.
 
+## Historical PowerWeb instructions (rollback reference only)
+
 ## Before go-live
 
 Review contact details, project statements/images/rights, content, privacy and availability. Existing content_approved=true does not approve redesigned copy. Keep APP_ENV production (unset default); no previews or sensitive errors. Set content approval only after separate review. Verify PHP >=8.2, rewrite, optional mod_headers, HTTPS, SSH/SFTP, document-root mapping on actual STRATO Web Power Advance plan. Do not assume package features.
@@ -103,7 +110,7 @@ docker run --rm -v "${PWD}:/app" composer:2 install --no-dev --optimize-autoload
 
 Set domain root to public/; src/, config/, data/, translations/, vendor/, storage/ and shared PHP files must remain outside public access. If hosting cannot map public/, stop and obtain safe restructuring approval. Upload over SFTP including vendor, shared shiva-nav folder and assets, preserve public/.htaccess and rewrite. Verify HTTPS and routes before any separately approved HTTPS configuration change. No unfinished legal/contact content.
 
-Every push to main runs deployment workflow: tests first; install production dependencies, directory 755/file 644; verify STRATO host-key fingerprint; mirror application directories (including shiva-nav) to documented production target, removing obsolete mirrored files; preserve private storage. Smoke checks include /en, /nl, /en/services, /en/remote-support and /en/contact returning 200 and /config/app.php returning 404. Future /services redirect must be compatible with existing smoke behavior or separately reconciled. Compatibility option A (SC-MD03, approved): `/services` stays a canonical 200 page in both languages for this redesign; the 301 to `/software-development` is deferred to a separately authorized option B that must also amend the `/en/services` smoke check in `.github/workflows/deploy.yml` (outside the 46-path scope). The existing secret name `STRATO_SFTP_PASSWORD` is managed in GitHub Actions (Settings → Secrets and variables → Actions); never disclose its value in source or logs. Manual workflow_dispatch also deploys; never trigger without explicit approval. Rollback by separately approved revert/fix on main triggers redeployment; verify backups and rollback beforehand. Non-main pushes and PRs may trigger CI; no push/PR without permission.
+Legacy workflow description, superseded by manual releases: tests first; install production dependencies, directory 755/file 644; verify STRATO host-key fingerprint; mirror application directories (including shiva-nav) to documented production target, removing obsolete mirrored files; preserve private storage. Smoke checks include /en, /nl, /en/services, /en/remote-support and /en/contact returning 200 and /config/app.php returning 404. Future /services redirect must be compatible with existing smoke behavior or separately reconciled. Compatibility option A (SC-MD03, approved): `/services` stays a canonical 200 page in both languages for this redesign; the 301 to `/software-development` is deferred to a separately authorized option B that must also amend the `/en/services` smoke check in `.github/workflows/deploy.yml` (outside the 46-path scope). The existing secret name `STRATO_SFTP_PASSWORD` is managed in GitHub Actions (Settings → Secrets and variables → Actions); never disclose its value in source or logs. Manual workflow_dispatch also deploys; never trigger without explicit approval. Rollback by separately approved revert/fix on main triggers redeployment; verify backups and rollback beforehand. Non-main pushes and PRs may trigger CI; no push/PR without permission.
 
 ## Limitations
 

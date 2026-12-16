@@ -31,6 +31,7 @@ return [
     'nav.remote' => 'Hulp op afstand',
     'nav.switch_title' => 'View this page in English',
     'nav.switch' => 'English',
+    'footer.bookkeeping_login' => 'Inloggen boekhouding',
 
     'notice.preview' => 'Voorbeeldversie: de inhoud van deze website is nog niet definitief.',
 
