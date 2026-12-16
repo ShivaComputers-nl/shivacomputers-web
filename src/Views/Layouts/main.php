@@ -52,6 +52,7 @@
         <p class="footer-links">
             <a href="<?= e($page->url('/remote-support')) ?>"><?= e($t->text('nav.remote')) ?></a>
             <a href="<?= e($page->url('/privacy')) ?>"><?= e($t->text('nav.privacy')) ?></a>
+            <a href="https://boekhouding.shivacomputers.nl" rel="nofollow"><?= e($t->text('footer.bookkeeping_login')) ?></a>
         </p>
     </div>
 </footer>

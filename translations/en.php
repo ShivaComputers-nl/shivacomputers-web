@@ -31,6 +31,7 @@ return [
     'nav.remote' => 'Remote help',
     'nav.switch_title' => 'Bekijk deze pagina in het Nederlands',
     'nav.switch' => 'Nederlands',
+    'footer.bookkeeping_login' => 'Bookkeeping login',
 
     'notice.preview' => 'Preview version: the content of this website is not final yet.',
 
