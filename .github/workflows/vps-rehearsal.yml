@@ -27,7 +27,19 @@ jobs:
           trap 'docker compose down --volumes' EXIT
           docker compose up -d
           base=http://127.0.0.1:18083
-          curl --retry 8 --retry-connrefused --retry-delay 2 -fsS "$base/release.txt" -o /tmp/revision
+          ready=false
+          for attempt in {1..15}; do
+            if curl -fsS --max-time 3 "$base/release.txt" -o /tmp/revision; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            docker compose ps -a
+            docker compose logs --tail 30 web
+            exit 1
+          fi
           test "$(cat /tmp/revision)" = "$REVISION"
           docker compose exec -T web sh -c 'test "$MAIL_TRANSPORT" = file'
           docker compose exec -T -u www-data web test -w /var/lib/shiva-contact
