@@ -1,5 +1,26 @@
 # shiva-nav — Shared Shiva Computers navigation
 
+The public include `header.php` isolates rendering locals in a short closure; `header-content.php` contains the rendering template. Copy both files together when coordinating a separately approved product-site update.
+
+## Current repair-only navigation contract — 21 December 2026
+
+The main .nl review candidate has no software/portfolio menu group. Its local navigation is:
+
+```text
+Home | Computer Support ▾                 | About | Contact | Language
+       Overview
+       Shiva Assist
+       Shiva Recovery
+       Shiva Remote
+       Repair services
+```
+
+Preserve the constructor and safe origin validation, fixed site identifiers (main/rescue/assist), native details/summary markup, keyboard/mobile parity, correct active group, same-page locale links and legacy rescue/assist keys. The local .nl component must not be copied automatically to independent product repositories. Earlier 1.0.0 copies linked to `/services` and `/portfolio`; the former now redirects within the .nl candidate and the latter returns 404 pending an approved SannaSoft destination. Confirm migration compatibility before permanent redirects or coordinated updates. Keep archived portfolio images on the remote branch until SannaSoft is verified.
+
+Local repair-only component version is 2.1.0; the stylesheet cache key is 2.1. Component version/cache labels must accurately identify the accepted menu contract; verify them against source when preparing release. The earlier 2.0.0 two-division contract below is historical and does not describe the current menu. Do not infer cross-repository deployment, exact current versions in other repos or current product-host availability from the local review.
+
+---
+
 **Checkpoint SC-WEB-RELEASE-001 rev 1.1 (28 November 2026).** Shared navigation 2.0.0 is integrated in `develop` (`shivacomputers-web` only; `main` and production remain on 1.0.0). Read-only five-repository inspection confirmed that `shivacomputers-web` `main` (`9e18f6a`), `shiva-assist-site` `master` (`8e51a76`), and `shiva-rescue-site` `main` (`a7e3142`) carry identical 1.0.0 copies, all of whose links remain compatible under compatibility option A (`/services` stays HTTP 200). Cross-repository rollout of 2.0.0 remains deferred to a separate coordinated grant. Nothing here claims production deployment or live verification.
 
 ## Local candidate 2.0.0 (SC-MASTER-001 P04, main website only)

@@ -22,7 +22,13 @@ final class MailFormatter
 
     public function body(ContactMessage $message): string
     {
-        $lines = [
+        $body = implode("\n", $this->bodyLines($message));
+        return str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $body));
+    }
+
+    private function bodyLines(ContactMessage $message): array
+    {
+        return [
             'New message from the contact form on shivacomputers.nl',
             '',
             'Name:     ' . $message->name,
@@ -37,8 +43,6 @@ final class MailFormatter
             '--',
             'Reply to this email to answer ' . $message->name . ' directly.',
         ];
-
-        return str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", implode("\n", $lines)));
     }
 
     /** @return array<string, string> */

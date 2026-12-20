@@ -1,5 +1,27 @@
 # Shiva Computers — Technical Architecture
 
+## Current repair-only technical architecture — 21 December 2026
+
+The private review snapshot uses the existing PHP MVC/FastRoute framework. Runtime front controller, middleware, typed route enum and language handling invoke controllers, services and view model factory; escaped views render translated data through the shared layout.
+
+```text
+public/index.php → Request → middleware → Router (FastRoute)
+    → Home / Support / About / Contact / Privacy / RemoteSupport / Seo / Error
+    → service/interface + repository where natural
+    → typed ViewModel / Translator → escaped View → Response
+```
+
+- Public business content is repair and maintenance only. Portfolio and software development runtime controllers, registrations, repositories, views and data are outside this app. Archived portfolio images remain in the remote branch until SannaSoft equivalents/transition are verified; retention does not authorize public portfolio links.
+- Support pages present local information and validated Assist/Recovery product origins. Remote support remains separate, with safe portal configuration and no automatic session or new privileges.
+- Reuse ContactController, ContactFormService, FormToken, FileRateLimiter, Storage, NativeMailer/FileMailer and mail formatting. Keep tokens, stable locks, atomic/fail-closed behavior, explicit persistence/delivery outcomes, security middleware, private storage and no production customer data in tests.
+- `Page` enum defines nine indexable logical pages, each with a matching EN/NL route; SeoController emits exactly 18 canonical locations plus alternate links. The preview has no-index and file transport. `/services` becomes a same-language 301; retired software routes currently return 404. Do not silently add an unverified cross-origin redirect.
+- Preserve locked dependencies and SC-STD-001 (prefer ≤12 physical callable body lines, maximum 15; no artificial compression). Tests and closures are included under the standard. Audit actual source and distinguish unmodified debt.
+- Local Docker and isolated VPS staging are distinct from production. The legacy Docker definitions referenced removed `data/`; the repair integration must remove obsolete VPS COPY/ignore and local bind-mount assumptions, then verify the exact Linux PHP 8.5 build. The disabled PowerWeb workflow is not a new VPS deployment mechanism.
+
+See [route contract](WEBSITE_SITEMAP.md) and [current handoff](../HANDOFF.md). The historical SC-WEB-RELEASE-001 architecture and acceptance evidence below remains provenance: preserve security guarantees and released behavior, but replace the former two-division/32-route requirements with the current repair contract. Protected paths remain subject to exact owner-authorized scope; no workflow, hosting, production, DNS or dependent repository changes are implied.
+
+---
+
 **Checkpoint SC-WEB-RELEASE-001 (28 November 2026).** Bounded local security remediation, contact-flow reliability hardening (`F01`–`F05`), release safety planning (`F06`–`F07`), and `SC-STD-001` adoption completed atop `develop` (`ff90aafe4af6da1db46dcf95e00f4b4504f2df34`, tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`). The redesign and `SC-WEB-RELEASE-001` candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production remain unchanged. Historical *SC-WEB-R02* and *baseline* sections below are preserved as provenance; current readiness and evidence are in [`docs/RELEASE-READINESS.md`](RELEASE-READINESS.md), [`docs/STRATO-DEPLOYMENT-SAFETY.md`](STRATO-DEPLOYMENT-SAFETY.md), [`docs/CONTENT-APPROVAL.md`](CONTENT-APPROVAL.md), and [`docs/WEBSITE_ACCEPTANCE.md`](WEBSITE_ACCEPTANCE.md).
 
 ## Mandatory engineering standard (`SC-STD-001`)

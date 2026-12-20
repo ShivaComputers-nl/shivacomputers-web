@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature;
 
+use App\Enums\Language;
 use App\Enums\Product;
 use App\Framework\Application;
 use App\Framework\Container;
 use App\Framework\Request;
 use App\Framework\Response;
 use App\Framework\Router;
+use App\Framework\Translator;
 use App\Middleware\SecurityHeadersMiddleware;
 use App\ViewModels\ProductLinks;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use function FastRoute\simpleDispatcher;
 
-/** The four products in the main menu and on the home page, in a fixed order. */
+/** Repair-only navigation and the three support products. */
 final class ProductsTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../..';
@@ -40,7 +42,6 @@ final class ProductsTest extends TestCase
     private static function navigation(string $body): string
     {
         $start = (int) strpos($body, '<nav');
-
         return substr($body, $start, (int) strpos($body, '</nav>', $start) - $start);
     }
 
@@ -58,85 +59,70 @@ final class ProductsTest extends TestCase
 
     public static function languages(): array
     {
-        return [
-            'English' => ['en', 'Shiva Remote', 'What Shiva Computers offers'],
-            'Dutch' => ['nl', 'Shiva Remote', 'Wat Shiva Computers biedt'],
-        ];
+        return ['English' => ['en'], 'Dutch' => ['nl']];
     }
 
     #[DataProvider('languages')]
-    public function testSharedMenuGroupsEverythingInFiveItems(string $language, string $remoteLabel): void
+    public function testSharedMenuGroupsEverythingInFourItems(string $language): void
     {
         $menu = self::navigation($this->get('/' . $language)->body);
+        self::assertSame(4, substr_count($menu, '<li><a class="snav-link') + substr_count($menu, '<li class="snav-group">'));
+        self::assertInOrder($this->menuOrder($language), $menu);
+        self::assertSame(5, substr_count($menu, '<li><a href='));
+        self::assertStringNotContainsString('https://', $menu);
+        self::assertStringNotContainsString('/software-development', $menu);
+        self::assertStringNotContainsString('/portfolio', $menu);
+        self::assertStringNotContainsStringIgnoringCase('infrastructu', $menu);
+    }
 
-        self::assertSame(5, substr_count($menu, '<li><a class="snav-link') + substr_count($menu, '<li class="snav-group">'));
-        // Shared menu 2.0.0 (P04): two equal groups, every link local; no infrastructure item.
-        self::assertInOrder([
+    private function menuOrder(string $language): array
+    {
+        return [
             'href="/' . $language . '"',
-            '<summary class="snav-link">' . ($language === 'nl' ? 'Softwareontwikkeling' : 'Software Development') . '</summary>',
-            'href="/' . $language . '/software-development"',
-            'href="/' . $language . '/software-development/websites"',
-            'href="/' . $language . '/software-development/web-applications"',
-            'href="/' . $language . '/software-development/custom-software"',
-            'href="/' . $language . '/software-development/automation"',
-            'href="/' . $language . '/portfolio"',
             '<summary class="snav-link">' . ($language === 'nl' ? 'Computerondersteuning' : 'Computer Support') . '</summary>',
             'href="/' . $language . '/computer-support"',
             'href="/' . $language . '/computer-support/assist"',
             'href="/' . $language . '/computer-support/recovery"',
-            'href="/' . $language . '/remote-support"><strong>' . $remoteLabel,
+            'href="/' . $language . '/remote-support"><strong>Shiva Remote',
             'href="/' . $language . '/computer-support/repair-services"',
             'href="/' . $language . '/about"',
             'href="/' . $language . '/contact"',
-        ], $menu);
-        self::assertSame(11, substr_count($menu, '<li><a href='), 'Six development and five support links in the groups');
-        self::assertStringNotContainsString('https://', $menu);
-        self::assertStringNotContainsStringIgnoringCase('infrastructu', $menu);
+        ];
     }
 
     #[DataProvider('languages')]
-    public function testHomePageGroupsTheThreeSupportProductsInOrder(string $language): void
+    public function testSupportOverviewGroupsThreeProductsAndRepairInOrder(string $language): void
     {
-        // Replaces the four-card assertion (P02): software is now a primary division; the three support
-        // products link to their local introduction pages, which hold the configured external origins.
-        $body = $this->get('/' . $language)->body;
-        $section = substr($body, (int) strpos($body, 'class="secondary secondary--support products"'));
-
-        self::assertStringContainsString($language === 'nl' ? 'Ondersteuningsproducten' : 'Support products', $section);
-        self::assertSame(3, substr_count($section, 'class="product-card '));
-        self::assertInOrder([
-            'class="product-card product-card--assist" href="/' . $language . '/computer-support/assist"',
-            'class="product-card product-card--rescue" href="/' . $language . '/computer-support/recovery"',
-            'class="product-card product-card--remote" href="/' . $language . '/remote-support"',
-        ], $section);
-    }
-
-    public function testDivisionsAppearBeforeTheSecondarySections(): void
-    {
-        $body = $this->get('/en')->body;
-
-        self::assertInOrder(['class="hero', 'class="section divisions"', 'id="home-projects"', 'id="home-products"'], $body);
+        $body = $this->get('/' . $language . '/computer-support')->body;
+        preg_match_all('#<a class="info-card info-card--support" href="([^"]+)"#', $body, $links);
+        self::assertSame([
+            '/' . $language . '/computer-support/assist',
+            '/' . $language . '/computer-support/recovery',
+            '/' . $language . '/remote-support',
+            '/' . $language . '/computer-support/repair-services',
+        ], $links[1]);
     }
 
     public function testDevelopmentStatusIsShownHonestly(): void
     {
-        $body = $this->get('/en')->body;
-
-        self::assertSame(2, substr_count($body, '<span class="product-tag">In development</span>'));
+        $body = $this->get('/en/computer-support')->body;
+        self::assertSame(2, substr_count($body, '<span class="status-tag">In development</span>'));
+        self::assertSame(2, substr_count($body, '<span class="status-tag">On request</span>'));
+        self::assertStringNotContainsStringIgnoringCase('guarantee', $body);
+        self::assertStringNotContainsStringIgnoringCase('download', $body);
     }
 
     public static function currentPages(): array
     {
         return [
             'home' => ['/en', 'class="snav-link is-active" href="/en" aria-current="page">Home</a>'],
-            'development overview' => ['/en/software-development', 'href="/en/software-development" aria-current="page"><strong>Overview'],
-            'websites' => ['/nl/software-development/websites', 'href="/nl/software-development/websites" aria-current="page"><strong>Websites'],
             'support overview' => ['/nl/computer-support', 'href="/nl/computer-support" aria-current="page"><strong>Overzicht'],
             'assist introduction' => ['/en/computer-support/assist', 'href="/en/computer-support/assist" aria-current="page"><strong>Shiva Assist'],
             'recovery introduction' => ['/en/computer-support/recovery', 'href="/en/computer-support/recovery" aria-current="page"><strong>Shiva Recovery'],
             'repair services' => ['/en/computer-support/repair-services', 'href="/en/computer-support/repair-services" aria-current="page"><strong>Repair services'],
             'remote support' => ['/nl/remote-support', 'href="/nl/remote-support" aria-current="page"><strong>Shiva Remote'],
             'about' => ['/nl/about', 'href="/nl/about" aria-current="page">Over ons</a>'],
+            'contact' => ['/en/contact', 'href="/en/contact" aria-current="page">Contact</a>'],
         ];
     }
 
@@ -148,28 +134,16 @@ final class ProductsTest extends TestCase
 
     public function testDropdownOfTheCurrentPageIsHighlighted(): void
     {
-        $menu = self::navigation($this->get('/en/portfolio')->body);
-
-        self::assertStringContainsString('<summary class="snav-link is-active">Software Development</summary>', $menu);
+        $menu = self::navigation($this->get('/en')->body);
         self::assertStringContainsString('<summary class="snav-link">Computer Support</summary>', $menu);
-
         $support = self::navigation($this->get('/en/remote-support')->body);
         self::assertStringContainsString('<summary class="snav-link is-active">Computer Support</summary>', $support);
-        self::assertStringContainsString('<summary class="snav-link">Software Development</summary>', $support);
-    }
-
-    public function testLegacyServicesPageMarksItsGroupWithoutClaimingANewPage(): void
-    {
-        // Compatibility option A: /services stays 200; it highlights its group but no link is "current".
-        $menu = self::navigation($this->get('/en/services')->body);
-
-        self::assertStringContainsString('<summary class="snav-link is-active">Software Development</summary>', $menu);
-        self::assertStringNotContainsString('aria-current', $menu);
+        self::assertStringNotContainsString('Software Development', $support);
     }
 
     public function testEveryPageMarksAtMostOneLinkAsCurrent(): void
     {
-        foreach (['/en', '/en/software-development/automation', '/nl/computer-support/recovery', '/nl/contact', '/en/privacy'] as $path) {
+        foreach (['/en', '/en/computer-support/repair-services', '/nl/computer-support/recovery', '/nl/contact', '/en/privacy'] as $path) {
             self::assertLessThanOrEqual(1, substr_count(self::navigation($this->get($path)->body), 'aria-current="page"'), $path);
         }
     }
@@ -193,9 +167,8 @@ final class ProductsTest extends TestCase
 
     public function testLanguageSwitchKeepsThePageAndIsWrittenInTheTargetLanguage(): void
     {
-        $body = $this->get('/en/portfolio')->body;
-
-        self::assertStringContainsString('<a class="snav-lang" href="/nl/portfolio" hreflang="nl" lang="nl" title="Bekijk deze pagina in het Nederlands">Nederlands</a>', $body);
+        $body = $this->get('/en/computer-support/recovery')->body;
+        self::assertStringContainsString('<a class="snav-lang" href="/nl/computer-support/recovery" hreflang="nl" lang="nl" title="Bekijk deze pagina in het Nederlands">Nederlands</a>', $body);
     }
 
     public function testSharedStylesheetIsLoadedBeforeTheSiteStylesheet(): void
@@ -205,9 +178,7 @@ final class ProductsTest extends TestCase
 
     public function testProductSiteAddressesCanBeConfigured(): void
     {
-        // The configured product origins now appear on the local introduction pages (P04).
         $sites = ['product_sites' => ['rescue' => 'https://r.example.nl', 'assist' => 'https://a.example.nl/']];
-
         self::assertStringContainsString('href="https://r.example.nl/en"', $this->get('/en/computer-support/recovery', $sites)->body);
         self::assertStringContainsString('href="https://a.example.nl/en"', $this->get('/en/computer-support/assist', $sites)->body);
     }
@@ -244,7 +215,6 @@ final class ProductsTest extends TestCase
     {
         // The site answers with its normal error page; the bad link never reaches a visitor.
         $response = $this->get('/en', ['product_sites' => ['rescue' => 'http://evil.example', 'assist' => 'https://assist.shivacomputers.nl']]);
-
         self::assertSame(500, $response->status);
         self::assertStringNotContainsString('evil.example', $response->body);
     }
@@ -259,5 +229,27 @@ final class ProductsTest extends TestCase
                 }
             }
         }
+    }
+
+    public static function introductionPages(): array
+    {
+        $paths = [Product::Rescue->value => '/computer-support/recovery',
+            Product::Assist->value => '/computer-support/assist', Product::RemoteSupport->value => '/remote-support'];
+        $cases = [];
+        foreach (Product::cases() as $product) {
+            foreach (Language::cases() as $language) {
+                $cases[] = [$product, $language, '/' . $language->value . $paths[$product->value]];
+            }
+        }
+        return $cases;
+    }
+
+    #[DataProvider('introductionPages')]
+    public function testEveryProductHasAnExistingLocalIntroduction(Product $product, Language $language, string $path): void
+    {
+        $sites = ['rescue' => 'https://rescue.shivacomputers.nl', 'assist' => 'https://assist.shivacomputers.nl'];
+        $links = new ProductLinks(new Translator(self::ROOT . '/translations'), $sites);
+        self::assertSame($path, $links->introductionUrl($product, $language));
+        self::assertSame(200, $this->get($path)->status);
     }
 }

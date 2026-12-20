@@ -1,5 +1,26 @@
 # Shiva Computers — Business Architecture
 
+## Current business architecture — 21 December 2026
+
+The owner selected separate domains and business responsibilities. For the new private repair-only candidate, the public sites have the following intended boundaries:
+
+| Domain / product | Responsibility |
+|---|---|
+| ShivaComputers.org | Planned business and project overview, links to separate products/sites. |
+| ShivaComputers.nl | Computer repair and maintenance, diagnosis, recovery assessment, remote-help information and customer enquiries; English default/Dutch option. |
+| SannaSoft.com | Software design and development, websites, web apps, bespoke software and portfolio. |
+| Assist / Recovery (incl. Rescue OS) / Remote | Independently developed, hosted and release-approved products; .nl provides informational entry points. |
+| Bookkeeping | Independent application; no link or functionality in the new .nl website candidate. |
+| Infrastructure | Private hosting, operations, backup and development tooling; no public services or privileged control exposed. |
+
+Keep repositories, deployment, release gates, credentials, data and product availability separate. The .nl app is not a bundled platform. The candidate removes software/portfolio routes and app components; do not remove the remote-branch archived portfolio images until the SannaSoft equivalents and transition are confirmed. Confirm destination and locale mapping before permanent redirects. Existing product-site navigation may still point to removed software/portfolio routes; no automatic cross-repository updates.
+
+The existing public .nl release was migrated to STRATO VPS on 16 December 2026; this is separate from the repair-only candidate. PowerWeb mail, retained rollback host and independent bookkeeping remain untouched. Existing product availability and the SannaSoft/.org live state are not newly verified by this document.
+
+Prior decisions and scope below are retained for audit provenance. The older two-division single-site decision is superseded for this candidate; original identifiers, release evidence, engineering/security controls, independent product gates and owner release authority remain historical or applicable as context. Do not treat this boundary document as permission to alter other domains or infrastructure.
+
+---
+
 **Checkpoint SC-WEB-R02 (25 November 2026).** SC-MASTER-001 P01–P05 is implemented and integrated in `develop` (PR #12, merge commit `4745e8041def8bb130c642e94b6704d5d1472fd1`). The redesign is **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production are unchanged. Text marked *baseline* describes `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` before the redesign and is kept as history; the implemented state and its evidence are in [`docs/WEBSITE_ACCEPTANCE.md`](WEBSITE_ACCEPTANCE.md).
 
 ## Authority and approved decisions

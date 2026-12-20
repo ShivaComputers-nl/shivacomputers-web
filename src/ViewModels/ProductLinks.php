@@ -15,7 +15,6 @@ require_once dirname(__DIR__, 2) . '/shiva-nav/Navigation.php';
 
 /**
  * Resolves where each product lives, in the visitor's language:
- *   Software       → /{lang}/services
  *   Rescue OS      → https://rescue.shivacomputers.nl/{lang}
  *   Shiva Assist   → https://assist.shivacomputers.nl/{lang}
  *   Remote support → /{lang}/remote-support
@@ -51,7 +50,6 @@ final class ProductLinks
     public function introductionUrl(Product $product, Language $language): string
     {
         $page = match ($product) {
-            Product::Software => Page::Development,
             Product::Rescue => Page::Recovery,
             Product::Assist => Page::Assist,
             Product::RemoteSupport => Page::RemoteSupport,

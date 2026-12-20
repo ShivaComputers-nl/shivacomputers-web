@@ -16,7 +16,6 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 WORKDIR /var/www/html
 COPY ops/vps/apache.conf /etc/apache2/sites-available/000-default.conf
 COPY config/ config/
-COPY data/ data/
 COPY public/ public/
 COPY shiva-nav/ shiva-nav/
 COPY src/ src/

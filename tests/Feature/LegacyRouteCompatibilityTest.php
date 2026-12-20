@@ -10,10 +10,7 @@ use App\Framework\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Compatibility option A (SC-MD03): the existing /services page keeps answering 200 in both languages,
- * because the production smoke check in .github/workflows/deploy.yml expects exactly that. No 301 yet.
- */
+/** Repair-only release: the former general services URL redirects to computer support. */
 final class LegacyRouteCompatibilityTest extends TestCase
 {
     private function get(string $path): Response
@@ -30,30 +27,55 @@ final class LegacyRouteCompatibilityTest extends TestCase
     }
 
     #[DataProvider('languages')]
-    public function testServicesStaysACanonicalPageWithoutRedirect(string $language): void
+    public function testServicesRedirectsToCanonicalSupportPage(string $language): void
     {
         $response = $this->get('/' . $language . '/services');
+        $target = '/' . $language . '/computer-support';
+        self::assertSame(301, $response->status);
+        self::assertSame($target, $response->headers['Location']);
+        $page = $this->get($target);
         $baseUrl = (require __DIR__ . '/../../config/app.php')['base_url'];
-
-        self::assertSame(200, $response->status);
-        self::assertArrayNotHasKey('Location', $response->headers);
-        self::assertStringContainsString('rel="canonical" href="' . $baseUrl . '/' . $language . '/services"', $response->body);
+        self::assertSame(200, $page->status);
+        self::assertStringContainsString('rel="canonical" href="' . $baseUrl . $target . '"', $page->body);
     }
 
     #[DataProvider('languages')]
-    public function testServicesKeepsTheRemoteSupportLinkAndPointsToTheNewOverview(string $language): void
+    public function testServicesTargetKeepsTheRemoteSupportLink(string $language): void
     {
-        $body = $this->get('/' . $language . '/services')->body;
+        $body = $this->get('/' . $language . '/computer-support')->body;
 
         self::assertStringContainsString('href="/' . $language . '/remote-support"', $body);
-        self::assertStringContainsString('href="/' . $language . '/software-development"', $body);
+        self::assertStringNotContainsString('href="/' . $language . '/software-development"', $body);
     }
 
     public function testDeploySmokeCheckPathsStillAnswer(): void
     {
-        foreach (['/en', '/nl', '/en/services', '/en/remote-support', '/en/contact'] as $path) {
+        foreach (['/en', '/nl', '/en/computer-support', '/en/remote-support', '/en/contact'] as $path) {
             self::assertSame(200, $this->get($path)->status, $path);
         }
+    }
+
+    public static function retiredPages(): array
+    {
+        $paths = [];
+        $suffixes = ['/portfolio', '/software-development', '/software-development/websites',
+            '/software-development/web-applications', '/software-development/custom-software', '/software-development/automation'];
+        foreach (['en', 'nl'] as $language) {
+            foreach ($suffixes as $suffix) {
+                $paths[] = ['/' . $language . $suffix];
+            }
+        }
+        return $paths;
+    }
+
+    #[DataProvider('retiredPages')]
+    public function testRetiredSoftwarePagesRemainLocalNotFoundUntilTargetsAreConfirmed(string $path): void
+    {
+        $response = $this->get($path);
+        self::assertSame(404, $response->status);
+        self::assertArrayNotHasKey('Location', $response->headers);
+        self::assertStringContainsString('noindex', $response->body);
+        self::assertStringNotContainsString('rel="canonical"', $response->body);
     }
 
     public function testHelpShortcutsAreUnchanged(): void
