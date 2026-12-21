@@ -2,10 +2,10 @@
 
 **Last updated:** 21 December 2026
 
-## 1. Active / awaiting review
+## 1. Active / awaiting owner decision
 
-1. **Merge `SC-STD-003-INT-001` PR (`docs/sc-std-003-integration` → `develop`):** Owner review and merge of the AI resource optimization documentation integration.
-2. **Review draft PR #24 (`codex/repair-only-integration` → `main`):** Review repair-only website integration aligned with the owner-approved business separation (ShivaComputers.nl = repair, maintenance, and support). Confirm target branch strategy (`develop` vs. `main`) and independent review before merge.
+1. **Decide VPS deployment source of truth (unblocks Draft PR #24):** Draft PR #24 (`e187816`, `codex/repair-only-integration` → `main`) passed CI (PHP 8.2/8.3/8.5) and isolated VPS rehearsal #4, but the live VPS `shiva-web` stack currently builds monorepo `Shiva721254/shivacomputers` (`sites/main-web`, PHP 8.2). Decide whether to build a pinned standalone-source deploy bridge (preserving Caddy, sibling sites, `MAIL_TO`, SHA marker, and rollback) and whether to retarget PR #24 to `develop` before merge.
+2. **Roll out `SC-STD-003` to sibling repositories:** Apply the pilot documentation structure (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `docs/` state files) to `Shiva721254/shivacomputers` once authorized.
 
 ## 2. Engineering tasks (require explicit owner scope grant before execution)
 
