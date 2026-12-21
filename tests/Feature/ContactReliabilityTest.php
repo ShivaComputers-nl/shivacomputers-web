@@ -154,6 +154,21 @@ final class ContactReliabilityTest extends TestCase
         self::assertCount(5, glob($this->isolatedStorage . '/unsent/*.txt') ?: []);
     }
 
+    public function testMailRecipientHonorsEnvironmentAndKeepsDefault(): void
+    {
+        $previous = getenv('MAIL_TO');
+        try {
+            putenv('MAIL_TO=recipient@example.test');
+            $configured = require __DIR__ . '/../../config/app.php';
+            self::assertSame('recipient@example.test', $configured['mail']['to']);
+            putenv('MAIL_TO');
+            $default = require __DIR__ . '/../../config/app.php';
+            self::assertSame('Shiva.almere@gmail.com', $default['mail']['to']);
+        } finally {
+            putenv($previous === false ? 'MAIL_TO' : 'MAIL_TO=' . $previous);
+        }
+    }
+
     public function testStorageRootStaysOutsidePublicDirectoryAndApprovalFlagPreservesIndexing(): void
     {
         $config = require __DIR__ . '/../../config/app.php';

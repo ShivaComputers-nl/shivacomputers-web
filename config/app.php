@@ -28,7 +28,8 @@ return [
     // Contact form email. 'mail' sends with PHP mail() on STRATO; 'file' only saves messages in storage.
     'mail' => [
         'transport' => getenv('MAIL_TRANSPORT') ?: ((getenv('APP_ENV') ?: 'production') === 'development' ? 'file' : 'mail'),
-        'to' => 'Shiva.almere@gmail.com',
+        // Preserve the VPS contact-recipient override without changing the existing default.
+        'to' => getenv('MAIL_TO') ?: 'Shiva.almere@gmail.com',
         'from' => 'website@shivacomputers.nl',
         'from_name' => 'Shiva Computers website',
     ],
