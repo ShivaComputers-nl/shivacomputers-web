@@ -1,48 +1,84 @@
-# Shiva Computers — Agent instructions
+# Shiva Computers Website — Agent Instructions
 
-**16 December 2026 • Production is live on the STRATO VPS.** Read the
-[Phase 1 handover](ops/vps/README.md) and [cutover record](docs/STRATO-VPS-MIGRATION-2026-12-16.md)
-before changing the site. PowerWeb retains mail, Bookkeeping and rollback hosting.
-The live release is based on 5ccd581 plus the verified three-file footer patch.
-The reconciliation commit d67e6f8 includes those source changes. This does not
-mean a new image has been built or deployed. Keep production releases manual.
-Earlier pre-launch and PowerWeb notes below are historical wherever they conflict.
-Do not use the PowerWeb workflow to update the VPS.
+## 1. Governance and authorization
 
-## Mandatory engineering standard (`SC-STD-001`)
+- **Repository:** `ShivaComputers-nl/shivacomputers-web` (GitHub ID `1444462366`).
+- **Owner:** Shiva Lamichhane controls scope, business direction, security boundaries, and production releases.
+- **Role separation:** Implementation agents execute only explicitly granted scope; an independent reviewer evaluates evidence before acceptance. No self-acceptance and no automatic deployment. Keep internal tooling outside this repository.
+- **Source vs. target:** Current source code defines implemented behavior; approved documents define target state. Report conflicts explicitly rather than silently reinterpreting authorization.
+- **Production notice (16 December 2026):** Production is live on the STRATO VPS (based on `5ccd581` plus the verified three-file footer patch; PowerWeb retains mail, Bookkeeping, and rollback hosting). Do **not** use the legacy PowerWeb `.github/workflows/deploy.yml` workflow to update the VPS.
+- **Resolved historical conflicts:**
+  - *Multi-agent instruction files:* Earlier instructions prohibited creating `CLAUDE.md` or unlisted files. Owner authorization `SC-STD-003-INT-001` explicitly created `CLAUDE.md`, `.github/copilot-instructions.md`, and the `docs/` state/standard files. Outside an explicit owner grant, all unlisted paths remain protected.
+  - *`main` merge vs. deployment:* Earlier instructions stated that merging to `main` deploys to STRATO. In fact, `.github/workflows/deploy.yml` is `workflow_dispatch`-only (manual PowerWeb workflow) and production now runs on the STRATO VPS. Both merging to `main` and any production deployment still require separate explicit owner grants.
+  - *Baseline and history:* Stale baseline SHAs and completed grant history (`SC-MASTER-001`, `SC-WEB-R02`, `SC-WEB-RELEASE-001`) have been moved to [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
 
-Every new or modified code change in this repository (and sibling Shiva Computers codebases adopting this standard) MUST comply with **`SC-STD-001`**:
+## 2. Current project entry point
 
-- **Method & callable length:** Prefer at most **12 physical body lines**; absolute maximum **15 physical body lines**, excluding blank lines, comment-only lines, and outer signature/braces. Count nested statements, inner braces, and multiline expressions. This applies equally to **methods, functions, tests, closures, and anonymous functions**.
-- **Clean decomposition only:** Do NOT compress multiple statements onto one line, hide complexity in opaque call chains, or create meaningless wrappers. Extract meaningful private methods or cohesive services. Prefer guard clauses, shallow nesting (target 2 levels), at most 4 parameters where practical, explicit strict types, and named constants.
-- **No arbitrary refactoring of protected paths:** Inventory legacy length/style violations separately rather than editing untouched or protected files. Preserve security-critical ordering, locking, atomicity, and error handling when extracting methods. Any unavoidable exception must be documented and is non-compliant until separately accepted.
+Read **only** these files first at the start of every task:
+1. This file (`AGENTS.md`).
+2. [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) — current branch baseline, production status, architecture, blockers, and boundaries.
+3. [docs/NEXT_TASKS.md](docs/NEXT_TASKS.md) — authorized backlog and owner-gated items.
+
+Load additional documentation **only when relevant to your task**:
+
+| Task area | Authoritative reference |
+|---|---|
+| Resource optimization rules | [docs/standards/SC-STD-003.md](docs/standards/SC-STD-003.md) |
+| Testing & verification rules | [docs/VERIFICATION.md](docs/VERIFICATION.md), [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md) |
+| Decisions & historical grants | [docs/DECISIONS.md](docs/DECISIONS.md), [HANDOFF.md](HANDOFF.md) |
+| **Mandatory before infra / deploy / VPS / production-facing changes** | [ops/vps/README.md](ops/vps/README.md), [docs/STRATO-VPS-MIGRATION-2026-12-16.md](docs/STRATO-VPS-MIGRATION-2026-12-16.md) |
+| Legacy PowerWeb rollback / runbook | [docs/STRATO-DEPLOYMENT-SAFETY.md](docs/STRATO-DEPLOYMENT-SAFETY.md), [docs/PRODUCTION-RELEASE-RUNBOOK.md](docs/PRODUCTION-RELEASE-RUNBOOK.md) |
+| Application architecture & routes | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/WEBSITE_SITEMAP.md](docs/WEBSITE_SITEMAP.md), [SPECIFICATION.md](SPECIFICATION.md) |
+| Business direction & copy approval | [docs/BUSINESS_ARCHITECTURE.md](docs/BUSINESS_ARCHITECTURE.md), [docs/CONTENT-APPROVAL.md](docs/CONTENT-APPROVAL.md) |
+| Shared navigation (`shiva-nav`) | [shiva-nav/README.md](shiva-nav/README.md) |
+
+## 3. Mandatory engineering standards (`SC-STD-001`)
+
+Every new or modified code change MUST comply with **`SC-STD-001`**:
+
+- **Method & callable length:** Preferred target **10** physical body lines; existing preferred threshold **12**; absolute maximum **15** physical body lines (excluding blank lines, comment-only lines, and outer signature/braces; counting nested statements, inner braces, and multiline expressions). Applies equally to **methods, functions, closures, anonymous functions, and tests**.
+- **Clean decomposition:** Never compress multiple statements onto one line, hide complexity in opaque call chains, or add meaningless wrappers. Extract meaningful private methods or cohesive services. Prefer guard clauses, shallow nesting (target ≤ 2 levels), ≤ 4 parameters where practical, explicit strict types, and named constants.
+- **Design principles:** Apply SOLID, DRY, SRP, KISS, YAGNI, separation of concerns, dependency injection, strong typing, secure by design, least privilege, and existing MVC boundaries without overengineering. Comments explain *why*.
+- **Protected & legacy code:** Do not arbitrarily refactor untouched or protected files. Inventory legacy length/style violations separately. Preserve security-critical ordering, locking, atomicity, and error handling during extraction. Unavoidable exceptions must be documented and remain non-compliant until separately accepted by the owner.
 - **Language conventions:**
-  - **PHP:** PSR-4 autoloading, PSR-12 formatting, `PascalCase` classes, `camelCase` methods/parameters/properties, `UPPER_SNAKE_CASE` class constants; preserve existing `I`-prefixed interface convention (`IMailer`, `IRateLimiter`, etc.).
-  - **C#:** `PascalCase` types/methods/properties/constants, `IPascalCase` interfaces, `camelCase` locals/parameters, `_camelCase` private fields where project convention.
-  - **Java:** `PascalCase` types, `camelCase` methods/fields, `UPPER_SNAKE_CASE` constants.
-  - **TypeScript:** `PascalCase` types, `camelCase` functions/variables, uppercase constants where appropriate.
-- **Domain-intent naming:** Names must clearly express domain intent (e.g., `validateContactMessage`, `isSubmissionAllowed`, `pendingContactMessage`, `ContactDeliveryService`). Avoid vague names (`doStuff`, `temp`, `res`, generic `Manager`/`Helper`). Boolean names describe conditions. Do not rename stable routes, external interfaces, or unrelated symbols purely for style.
-- **Architecture & verification:** Apply SOLID, DRY, KISS, YAGNI, encapsulation, dependency injection, strong typing, separation of concerns, and existing MVC boundaries without overengineering. Comments explain *why*. Record parser-aware method-length/naming measurement (tool/version, changed inventory, line counts, naming findings, and separate legacy debt list) in handoff evidence without weakening tests or adding unauthorized tooling dependencies.
+  - **PHP:** `declare(strict_types=1)`, PSR-4 autoloading, PSR-12 formatting, `PascalCase` classes, `camelCase` methods/parameters/properties, `UPPER_SNAKE_CASE` class constants, `I`-prefixed interfaces (`IMailer`, `IRateLimiter`), EN/NL parity (`translations/en.php` and `translations/nl.php`).
+  - **C# / Java / TypeScript (shared Shiva Computers standard):** `PascalCase` types, `IPascalCase` C# interfaces, `camelCase` methods/fields/locals (C# `_camelCase` private fields), `UPPER_SNAKE_CASE` constants.
+- **Domain-intent naming:** Use clear domain names (`validateContactMessage`, `isSubmissionAllowed`, `ContactDeliveryService`). Avoid vague names (`doStuff`, `temp`, `res`, generic `Manager`/`Helper`). Boolean names describe conditions. Do not rename stable routes or external interfaces purely for style.
 
-## Read first
+## 4. Resource optimization (`SC-STD-003`)
 
-[Specification](SPECIFICATION.md), [business architecture](docs/BUSINESS_ARCHITECTURE.md), [sitemap](docs/WEBSITE_SITEMAP.md), [technical architecture](docs/ARCHITECTURE.md), [release readiness](docs/RELEASE-READINESS.md), [deployment safety](docs/STRATO-DEPLOYMENT-SAFETY.md), [content approval](docs/CONTENT-APPROVAL.md), [shared navigation](shiva-nav/README.md), [handoff](HANDOFF.md), [README](README.md), and current source. Current source describes implemented behavior; approved documents define target. Report conflicts; do not silently reinterpret authorization. Owner controls scope, security, and releases; implementation agent executes only granted scope; independent reviewer evaluates evidence. No self-acceptance or automatic execution. Keep internal tooling completely separate from this repository.
+Follow [docs/standards/SC-STD-003.md](docs/standards/SC-STD-003.md) to minimize token and tool waste:
 
-Reference baseline: `develop` `ff90aafe4af6da1db46dcf95e00f4b4504f2df34` (tree `c43585c332dc9be4bccf4528ccb7c68dd3d53034`, 133 tracked blobs); `main` `9e18f6ac194a3e43205b2c243c821d5430cdfba0` (tree `03a9286ccf9ca4937adfec2bd7005f9768fe33c6`, 116 tracked blobs). Pre-redesign historical reference: `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8`. Repository: https://github.com/ShivaComputers-nl/shivacomputers-web (ID 1444462366).
+- Inspect only relevant source files and dependencies; never scan the entire repository automatically.
+- Avoid re-reading unchanged files; reuse verified evidence when still applicable.
+- Prefer targeted inspection commands (`git status --short`, `git diff --stat`, `git diff --name-only`, `git log -5 --oneline`, `rg`). Exclude `vendor/`, generated files, binaries, build outputs, and irrelevant logs.
+- Use lightweight models for routine edits and stronger reasoning for complex or security-sensitive tasks. When resource limits approach, save a safe checkpoint and concise handover instead of restarting.
 
-## Workflow and safeguards — future execution only after authorization
+## 5. Implementation workflow
 
-Before changes refresh remote HEAD/tree, inspect local status and PRs read-only; stop on drift or dirty workspace, no stash/reset/clean/rebase. Never push or merge to `main`, trigger `workflow_dispatch`, deploy, or modify hosting, DNS, workflows, or other repositories without an explicit owner grant. All unlisted paths are protected. Do not create `CLAUDE.md` or other unlisted files. Future authorized packages use exact M/C/R paths; no dependencies, framework replacement, or operational changes. Use strict types, explicit mappings, escaped views, EN/NL parity, `SC-STD-001`, and isolated test fixtures. Documentation is not release approval.
+Follow an implementation-first workflow (skip redundant planning phases when approved requirements already exist):
 
-Historical grants (completed):
-- **SC-MASTER-001 (25 November 2026, merged in PR #12):** Bounded local execution of P01 → P03 → P02 → P04(A) → P05 within 46 listed paths.
-- **SC-WEB-R02 (25 November 2026, merged to `develop`):** Remote status set to "On request" / "Op aanvraag" and documentation reconciliation.
-- **SC-WEB-RELEASE-001 rev 1.1 (28 November 2026, local candidate pending review):** Bounded local remediation within 33 modify-only + 6 create-only paths (`100` protected baseline files untouched, `composer.lock` unchanged).
+1. Read `AGENTS.md`, `docs/PROJECT_STATE.md`, and `docs/NEXT_TASKS.md`.
+2. Confirm the authorized task, target branch, and exact file scope (`SCOPE.json` or M/C/R allowlist where provided).
+3. Inspect only the relevant files and dependencies.
+4. Implement the smallest complete, `SC-STD-001`-compliant solution.
+5. Run required verification (targeted checks during iteration; full mandatory gates before PR/handover).
+6. Resolve relevant failures without weakening security or tests.
+7. Update project state documentation if within authorized scope.
+8. Report concise results.
 
-## Protected behavior and test rules
+## 6. Security and verification
 
-Respect exact grant allowlists (`SCOPE.json`); all unlisted paths (including `.github/workflows/*`, `composer.lock`, `src/Framework/Request.php`, `src/Middleware/SecurityHeadersMiddleware.php`, `src/Controllers/RemoteSupportController.php`, `public/index.php`, `public/.htaccess`, portfolio assets, Docker files, and other repositories) remain strictly protected. Preserve no-store help shortcuts, origin URL validation, language behavior, output escaping, security headers, fail-closed rate limiting, atomic file persistence, and explicit delivery/token outcomes. No secrets or customer data in screenshots or logs. Use isolated local storage (`STORAGE_PATH`) and file transport (`MAIL_TRANSPORT=file`), never production mail or live remote portal. Install dependencies strictly from committed `composer.lock` (`composer install`); never run `composer update` without separate authorization. Run PHP lint, full PHPUnit, AST `SC-STD-001` audit, and local browser checks. Do not mark unexecuted checks as pass.
+- **Protected paths & behaviors:** Respect grant allowlists. Unless explicitly authorized, keep `.github/workflows/*`, `composer.lock`, `src/Framework/Request.php`, `src/Middleware/SecurityHeadersMiddleware.php`, `src/Controllers/RemoteSupportController.php`, `public/index.php`, `public/.htaccess`, portfolio assets, Docker files, and other repositories untouched. Preserve no-store help shortcuts, origin URL validation, language behavior, output escaping, security headers, fail-closed rate limiting, atomic file persistence, and explicit delivery/token outcomes.
+- **Isolated test environment:** Use isolated local storage (`STORAGE_PATH`) and file transport (`MAIL_TRANSPORT=file`). Never send live mail, hit production portals, or put secrets/customer data in logs or screenshots. Install dependencies strictly from `composer.lock` (`composer install`); never run `composer update` without authorization.
+- **Verification gates:** See [docs/VERIFICATION.md](docs/VERIFICATION.md). Use targeted verification during routine development where permitted, but preserve all mandatory checks (PHP lint, full PHPUnit, AST `SC-STD-001` method-length/naming check, and browser checks where required). Never claim unexecuted tests passed.
 
-## Required evidence and stop conditions
+## 7. Git and release restrictions
 
-Report exact starting/result SHA/tree, changed files with mode, protected-path verification, tests executed/pass/fail/skip, `SC-STD-001` AST audit + legacy debt list, screenshots, and explicit open gates. Track all 90 identifiers (`SC-AC01–30`, `HOME-01–12`, `SC-REL-*`). Stop on source drift, insufficient scope, security boundary violation, or unsafe operations. Owner controls release; independent reviewer accepts before publication. Merging to `main` deploys to STRATO and requires a separate owner grant.
+- Before modifying anything, refresh remote refs and inspect local status, branch, workflows, and open PRs read-only. Stop on unsafe drift, conflicting work, or a dirty workspace.
+- **Prohibited without explicit owner grant:** destructive Git operations (`stash`, `reset`, `clean`, `rebase`, force-push), pushing or merging to `main`, triggering `workflow_dispatch`, production deployment, VPS/PowerWeb/DNS/workflow/credential/dependency changes, paid services, or modifying other repositories.
+- Documentation changes never constitute release approval.
+
+## 8. Reporting and handover
+
+Return a concise report containing: starting and result commit SHA, modified/created files, protected-path verification, verification executed (pass/fail/skip) and unexecuted checks disclosed honestly, `SC-STD-001` AST audit and separate legacy debt list (for code changes), open gates/blockers, and next recommended action. Track required acceptance identifiers (`SC-AC*`, `HOME-*`, `SC-REL-*`, or package `AC-*`) when applicable. Stop immediately on source drift, insufficient scope, security boundary violations, or unsafe operations.
