@@ -93,7 +93,7 @@ return [
     'contact.privacy_note' => 'I use your details only to answer your message.',
     'contact.privacy_link' => 'Read the privacy statement',
     'contact.sent_title' => 'Thank you. Your message has been accepted for delivery.',
-    'contact.sent_text' => 'Your message has been accepted for delivery. I usually reply within two working days. For something urgent, please call.',
+    'contact.sent_text' => 'Your message has been accepted for delivery. I will reply as soon as possible. For something urgent, please call.',
     'contact.stored_title' => 'Your message has been saved for follow-up.',
     'contact.stored_text' => 'Email delivery is temporarily unavailable, so your message was stored privately for review. For something urgent, please email or call directly.',
     'contact.error.summary' => 'Please check the fields marked below.',

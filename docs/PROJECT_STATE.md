@@ -1,12 +1,12 @@
 # Project State — ShivaComputers-nl/shivacomputers-web
 
-**Last verified:** 21 December 2026 (at `origin/develop` `8376cd7`)
+**Last verified:** 21 December 2026 (at `origin/develop` `a4b9f7e`; prior to this quality candidate)
 
 ## 1. Branch and verified baseline
 
 | Ref | Verified SHA | Notes |
 |---|---|---|
-| `origin/develop` | `8376cd74498bdd3dd26fbf4e7b24a25c798c88c7` | PR #25 (`SC-STD-003-INT-001`) merged |
+| `origin/develop` | `a4b9f7e69783b5de50949ebdbf19a4a94ea981ae` | PR #27 merged; verified repair-only integration |
 | `origin/main` | `3b199f1538f04a2383c474c163f91f1c09b67057` | PR #23 (`website/remove-bookkeeping-footer`) merged |
 | Open PR #24 (Draft) | `e1878162a8cb20e66b2891a4c67767994fcf218d` (`codex/repair-only-integration` → `main`) | Repair-only website integration; CI (PHP 8.2/8.3/8.5) & VPS rehearsal #4 passed; held as Draft pending hosting source-of-truth reconciliation |
 
@@ -21,13 +21,13 @@
 
 - **Application stack:** PHP 8.2+ (STRATO/VPS target PHP 8.5), Composer (`composer.lock`), FastRoute layered MVC (`Controller` → `Service` → `Repository`), file-based repositories, strict types, bilingual EN/NL parity (`translations/en.php`, `translations/nl.php`), shared navigation (`shiva-nav`). See [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 - **Security model:** Escaped views, security headers (`SecurityHeadersMiddleware`), stateless HMAC-SHA256 `FormToken` + honeypot, fail-closed keyed-hash rate limiting, atomic private storage persistence, explicit `IMailer` outcomes. See [docs/RELEASE-READINESS.md](RELEASE-READINESS.md).
-- **Owner-approved business separation direction (recorded; not yet fully implemented in `develop` source):**
+- **Owner-approved business separation direction (repair-only website integrated into `develop`; not deployed):**
   - **ShivaComputers.nl:** Computer repair, maintenance, and support.
   - **SannaSoft.com:** Software design and development.
   - **ShivaComputers.org:** Central project information.
   - **Bookkeeping:** Independent application (`boekhouding.shivacomputers.nl`).
   - **Infrastructure:** Separate operational concern.
-  - *Note:* `develop` (`6c7f972`) still reflects the combined multi-division site; draft PR #24 (`codex/repair-only-integration`) is an in-progress candidate for the repair-only website scope and is not yet merged or deployed.
+  - *Note:* `develop` includes PR #27, preserving PR #24 application changes and the engineering documentation. Original PR #24 remains a draft against `main`; it is not the latest release candidate.
 
 ## 4. Outstanding tasks
 
@@ -40,7 +40,7 @@ See [docs/NEXT_TASKS.md](NEXT_TASKS.md) for the prioritized backlog.
 - **Live mail placement:** One live Dutch contact submission reached the mailbox in Trash; root cause must be confirmed before treating inbox placement as reliable (do not auto-retry live sends).
 - **IPv6 & certificate renewal:** Independent external IPv6 verification and an observed Let's Encrypt auto-renewal cycle remain open.
 - **Content, legal, and manual QA gates:** Owner/legal privacy review (`G02`) and manual Safari / physical device / NVDA / VoiceOver checks (`G06`) remain open ([docs/RELEASE-READINESS.md](RELEASE-READINESS.md)).
-- **Branch alignment:** `develop` (`8376cd7`) does not yet include PR #23 (`main`) or draft PR #24 (`e187816`); reconciling branches requires explicit owner direction.
+- **Branch alignment:** PR #27 reconciled `develop` with `main` and the original PR #24 runtime. The production branch remains unchanged; do not merge original PR #24 as a substitute for the updated development candidate.
 
 ## 6. Latest verification evidence
 
@@ -48,8 +48,8 @@ See [docs/VERIFICATION.md](VERIFICATION.md) for the full policy and verified run
 
 ## 7. Next recommended action
 
-1. Decide the authoritative deployment source for `shivacomputers.nl` (pinned standalone-source deploy bridge in the VPS hosting stack vs. monorepo `sites/main-web`), keeping PR #24 as Draft until decided.
-2. Complete off-host backup copy/restore verification and reconcile `develop` with `main` (PR #23) under an explicit owner grant.
+1. Complete quality remediation and independent visual/accessibility verification; align product-site navigation (separate candidates).
+2. Release preparation, off-host restore verification and production release remain owner-gated and deferred.
 
 ## 8. Authorization boundaries
 
