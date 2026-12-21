@@ -430,6 +430,8 @@ a:hover { color: var(--blue-dark); }
 
 /* Home page (SC-MASTER-001 P02): two equal divisions, then portfolio and support products */
 .hero--neutral { padding: 3.5rem 0; }
+.hero--neutral .lead + p { margin-top: 1.5rem; }
+.hero--neutral + .section .info-grid + .section-heading { margin-top: clamp(2.5rem, 5vw, 4rem); }
 .hero--neutral h1 { font-size: clamp(2rem, 5vw, 3rem); overflow-wrap: break-word; hyphens: auto; }
 .divisions { padding: 3rem 0; }
 .division-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }

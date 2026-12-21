@@ -1,5 +1,31 @@
 # Shiva Computers Website
 
+## Current direction — repair-only website (21 December 2026)
+
+This repair-only integration candidate implements **ShivaComputers.nl as Computer Repair & Support only**. SannaSoft.com owns software development and portfolio content; ShivaComputers.org is the planned public business/project overview. Bookkeeping remains independent. Assist, Recovery and Remote have separate product release gates; the .nl website introduces them and accepts enquiries, not repairs or remote sessions itself.
+
+Source provenance: this offline review snapshot was prepared from GitHub `main` at `3b199f1538f04a2383c474c163f91f1c09b67057`. The 21 December read-only GitHub check also observed `develop` at `6c7f972d1a2073429d8374e3c5a5bf535f811121` (three commits behind main). Recheck both before integration; neither reference is proof of deployment. The existing public release was migrated to STRATO VPS on 16 December, as recorded in [the migration record](docs/STRATO-VPS-MIGRATION-2026-12-16.md). This repair-only candidate has not been declared live.
+
+### Current implementation
+
+- English default (`/` redirects to `/en`); Dutch at `/nl`; locale switch stays on the equivalent page.
+- Home, computer support overview, repair/maintenance, Assist, Recovery, remote help, About, Contact and Privacy: nine logical pages per locale, 18 canonical URLs.
+- Customer contact uses existing token, rate-limiting, validation and explicit mail/fallback outcomes; preview transports are file-only and use isolated synthetic data.
+- The six former software/portfolio paths return 404 in the candidate. `/<lang>/services` redirects to `/<lang>/computer-support`. Do not add permanent SannaSoft redirects or remove archived portfolio images from the remote branch until equivalent SannaSoft destinations and transition have been independently confirmed.
+- Native PHP MVC with locked Composer dependencies, FastRoute, strict typing and SC-STD-001 short-callable standard. PHP 8.5 is the VPS target.
+
+### Start and verify the private review
+
+For the separately distributed offline review kit, run its local launcher and focused checks. In a Git checkout, install dependencies from the existing lock (`composer install`, never `composer update`), run lint and `vendor/bin/phpunit`, and use the loopback-only development Compose service for desktop/mobile review. The development preview uses file-only delivery and no indexing.
+
+### Release phases and guardrails
+
+See [HANDOFF.md](HANDOFF.md) for phase status, [SPECIFICATION.md](SPECIFICATION.md) for acceptance targets, [route contract](docs/WEBSITE_SITEMAP.md) for exact expected routes and [VPS operations](ops/vps/README.md) for staging. The old PowerWeb workflow remains disabled and is not the VPS release mechanism. Keep production, existing mail, DNS, product hosts and backups unchanged during local verification. Release only against an accepted exact source and separate production authorization.
+
+The prior architecture, requirements and release documents below remain provenance. The two-division website, 32-URL inventory, legacy PowerWeb deployment and former prelaunch checkpoints do not describe the new candidate; engineering/security safeguards and actual historical results remain binding evidence, not new release approval.
+
+---
+
 **16 December 2026 • Production is live on the STRATO VPS.** Read the
 [Phase 1 handover](ops/vps/README.md) and [cutover record](docs/STRATO-VPS-MIGRATION-2026-12-16.md)
 before changing the site. PowerWeb retains mail, Bookkeeping and rollback hosting.

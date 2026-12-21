@@ -24,9 +24,7 @@ final class ApplicationTest extends TestCase
     {
         $paths = [];
         foreach (['nl', 'en'] as $language) {
-            foreach (['', '/services', '/portfolio', '/about', '/contact', '/privacy', '/remote-support',
-                '/software-development', '/software-development/websites', '/software-development/web-applications',
-                '/software-development/custom-software', '/software-development/automation',
+            foreach (['', '/about', '/contact', '/privacy', '/remote-support',
                 '/computer-support', '/computer-support/assist', '/computer-support/recovery', '/computer-support/repair-services'] as $page) {
                 $paths[$language . $page] = ['/' . $language . $page, $language];
             }
@@ -42,8 +40,8 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(200, $response->status);
         self::assertStringContainsString('<html lang="' . $language . '">', $response->body);
-      $baseUrl = (require __DIR__ . '/../../config/app.php')['base_url'];
-self::assertStringContainsString('rel="canonical" href="' . $baseUrl . $path . '"', $response->body);
+        $baseUrl = (require __DIR__ . '/../../config/app.php')['base_url'];
+        self::assertStringContainsString('rel="canonical" href="' . $baseUrl . $path . '"', $response->body);
         self::assertArrayHasKey('Content-Security-Policy', $response->headers);
     }
 

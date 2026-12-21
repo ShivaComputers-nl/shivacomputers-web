@@ -1,5 +1,25 @@
 # Shiva Computers — Continuation checkpoint
 
+## Current continuation checkpoint — 21 December 2026
+
+**Repair-only website integration candidate.** Source base `main` `3b199f1538f04a2383c474c163f91f1c09b67057`; GitHub `develop` last observed `6c7f972d1a2073429d8374e3c5a5bf535f811121` (behind main by three commits). The candidate was assembled in an offline snapshot. Refresh branch and tree evidence before integration; do not treat snapshot files as a remote commit. Preserve the existing VPS release, mail on PowerWeb, rollback and protected branch rules.
+
+| Phase | Current checkpoint / exit evidence |
+|---|---|
+| 1 — Integration | Repair-only source is locally present, documentation reconciliation in this package; integration branch, complete bounded delta, branch synchronization proposal and independent acceptance remain to be verified. No GitHub write follows merely from this record. |
+| 2 — Tests | Nine test files reconciled; two obsolete software/portfolio test files retired. Seven security/reliability tests preserved byte-for-byte. Focused local checks passed after source cleanup; official PHPUnit remains pending CI because the offline kit lacks locked development dependencies. Linux runtime verification remains pending. |
+| 3 — UI review | Review launcher supports local EN/NL desktop/mobile walkthrough with synthetic enquiry. Browser, accessibility, copy and owner approval remain gates. |
+| 4 — Linux staging | PHP 8.5 VPS build and local Compose no longer reference the retired data directory; both Compose syntax checks passed. Docker engine permission prevents local runtime rehearsal. Pin/verify dependencies, use isolated file transport/queue, check 18 canonical URLs and all special/private routes, backup/rollback readiness. A local run is not proof of production. |
+| 5 — Release | Pending exact staged candidate acceptance, owner approval and verified deployment window. Retain prior image, DNS, storage, mail, PowerWeb fallback and unrelated services. |
+
+Current business boundary: .nl repair support only, SannaSoft software/portfolio, .org project overview, bookkeeping independent. Keep SannaSoft redirects pending confirmed equivalent EN/NL destinations and retain remote-branch historic portfolio images. Older product-site menus may link to retired portfolio paths; record compatibility dependency, do not change other repositories automatically.
+
+The source-level review is not a fresh production audit, and the 16 December migration evidence is not evidence that the repair-only design has been released. Consult the separate offline review kit, [route contract](docs/WEBSITE_SITEMAP.md), [VPS operations](ops/vps/README.md), and [cutover record](docs/STRATO-VPS-MIGRATION-2026-12-16.md).
+
+Prior checkpoints retained below are historical. The former 32-URL/two-division scope and PowerWeb workflow are superseded for this candidate; the old acceptance documents remain evidence for their exact prior releases only.
+
+---
+
 ## Current checkpoint (3 December 2026, SC-WEB-DEPLOY-001)
 
 | Item | State |

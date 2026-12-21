@@ -5,16 +5,17 @@ services:
       args:
         COMPOSER_FLAGS: ""
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     environment:
       APP_ENV: development
       APP_URL: http://localhost:8080
+      CONTENT_APPROVED: "false"
+      MAIL_TRANSPORT: file
       # Messages from the contact form are saved here instead of being emailed.
       STORAGE_PATH: /tmp/shivacomputers-storage
     # Only your own code is linked, so vendor/ stays inside the image.
     volumes:
       - ./config:/var/www/html/config:ro
-      - ./data:/var/www/html/data:ro
       - ./public:/var/www/html/public:ro
       - ./src:/var/www/html/src:ro
       - ./tests:/var/www/html/tests:ro

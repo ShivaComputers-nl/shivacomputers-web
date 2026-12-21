@@ -15,6 +15,8 @@
 
 <section class="section section--white">
     <div class="wrap">
+        <h2 id="maintenance" class="section-heading"><?= e($t->text('home.service.maintenance.title')) ?></h2>
+        <p><?= e($t->text('home.service.maintenance.text')) ?></p>
         <h2 class="section-heading"><?= e($t->text('support.repair.steps_heading')) ?></h2>
         <ol class="steps steps--support">
 <?php foreach ($t->items('support.repair.steps') as $step): ?>

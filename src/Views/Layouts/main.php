@@ -31,7 +31,7 @@
     <script type="application/ld+json"><?= $page->structuredData ?></script>
 <?php endif; ?>
     <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/shiva-nav/shiva-nav.css?v=2">
+    <link rel="stylesheet" href="/assets/shiva-nav/shiva-nav.css?v=2.1">
     <link rel="stylesheet" href="/assets/css/site.css?v=9">
 </head>
 <body>
@@ -40,7 +40,11 @@
 <div class="preview-notice"><div class="wrap"><?= e($t->text('notice.preview')) ?></div></div>
 <?php endif; ?>
 <header class="site-header">
-<?php $shivaNav = $page->shivaNav; require __DIR__ . '/../../../shiva-nav/header.php'; ?>
+<?php
+(static function (array $shivaNav): void {
+    require __DIR__ . '/../../../shiva-nav/header.php';
+})($page->shivaNav);
+?>
 </header>
 <main id="main">
 <?= $content ?>

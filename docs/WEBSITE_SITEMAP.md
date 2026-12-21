@@ -1,5 +1,38 @@
 # Shiva Computers — Website Sitemap and Route Contract
 
+## Current repair-only route contract — 21 December 2026
+
+Exactly **nine logical pages per locale; 18 canonical URLs** in the candidate sitemap. Each listed GET path returns 200, with language-specific content and reciprocal alternates; the contact POST is separately validated.
+
+| Logical page | EN | NL |
+|---|---|---|
+| Home | `/en` | `/nl` |
+| About | `/en/about` | `/nl/about` |
+| Contact | `/en/contact` | `/nl/contact` |
+| Privacy | `/en/privacy` | `/nl/privacy` |
+| Remote help | `/en/remote-support` | `/nl/remote-support` |
+| Computer support | `/en/computer-support` | `/nl/computer-support` |
+| Assist | `/en/computer-support/assist` | `/nl/computer-support/assist` |
+| Recovery | `/en/computer-support/recovery` | `/nl/computer-support/recovery` |
+| Repair services | `/en/computer-support/repair-services` | `/nl/computer-support/repair-services` |
+
+| Additional route | Intended behavior |
+|---|---|
+| `/` | Redirect to `/en` (default). |
+| `/<lang>/services` | HTTP 301 to `/<lang>/computer-support`; not canonical/indexed itself. |
+| `/help`, `/hulp` | HTTP 302 no-store to matching-language support fallback or validated approved portal. |
+| `/robots.txt`, `/sitemap.xml` | HTTP 200; preview blocks indexing, sitemap excludes redirects and retired routes. |
+| Invalid route / unsupported method | Preserve framework 404/405 behavior. |
+| Private paths (`/config/app.php`, private storage, vendor/source paths) | Denied/not publicly accessible; verify on staging web server. |
+
+### Former software paths (both /en and /nl)
+
+These six paths currently return 404 in the local candidate: `/portfolio`, `/software-development`, `/software-development/websites`, `/software-development/web-applications`, `/software-development/custom-software`, `/software-development/automation`. They are excluded from sitemap/navigation. For each, confirm the matching language and equivalent live SannaSoft destination before any permanent redirect. Do not guess SannaSoft slugs, redirect everything to the homepage or remove archived portfolio images from the remote branch prematurely. Older product-site menus may reference `/portfolio`; cross-repo compatibility is a distinct release dependency.
+
+The table describes the reviewed source contract, not live VPS verification. The previous 32-URL contract below is retained solely as historical two-division evidence; its earlier `/services` 200 assumption and portfolio/software route expectations do not apply to the repair-only candidate.
+
+---
+
 **Checkpoint SC-WEB-R02 (25 November 2026).** SC-MASTER-001 P01–P05 is implemented and integrated in `develop` (PR #12, merge commit `4745e8041def8bb130c642e94b6704d5d1472fd1`). The redesign is **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production are unchanged. Text marked *baseline* describes `develop` `f5eff3cf5fe1d7e5fe50960b99ec5b74b43033e8` before the redesign and is kept as history; the implemented state and its evidence are in [`docs/WEBSITE_ACCEPTANCE.md`](WEBSITE_ACCEPTANCE.md).
 
 ## Implemented routes (develop `4745e80`, compatibility option A)

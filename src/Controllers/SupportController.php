@@ -14,7 +14,7 @@ use App\ViewModels\PageViewModelFactory;
 use App\ViewModels\ProductLinks;
 
 /**
- * Pages of the Computer Repair & Support division.
+ * Computer repair and maintenance pages.
  * Product pages are local introductions; the only outbound links are the configured, validated product origins.
  */
 final class SupportController extends Controller
@@ -39,6 +39,11 @@ final class SupportController extends Controller
                 ['key' => 'repair', 'url' => Page::RepairServices->path($language)],
             ],
         ]);
+    }
+
+    public function legacyServices(Language $language): Response
+    {
+        return Response::redirect(Page::Support->path($language), 301);
     }
 
     // GET: /{language}/computer-support/assist

@@ -48,10 +48,14 @@ final class SeoTest extends TestCase
             $locations[] = (string) $url->loc;
         }
 
-        // Exact transitional set (compatibility option A): 7 existing + 9 division pages, per language.
-        $suffixes = ['', '/services', '/portfolio', '/about', '/contact', '/privacy', '/remote-support',
-            '/software-development', '/software-development/websites', '/software-development/web-applications',
-            '/software-development/custom-software', '/software-development/automation',
+        sort($locations);
+        self::assertCount(18, $locations);
+        self::assertSame($this->expectedLocations(), $locations);
+    }
+
+    private function expectedLocations(): array
+    {
+        $suffixes = ['', '/about', '/contact', '/privacy', '/remote-support',
             '/computer-support', '/computer-support/assist', '/computer-support/recovery', '/computer-support/repair-services'];
         $expected = [];
         foreach ($suffixes as $suffix) {
@@ -60,10 +64,7 @@ final class SeoTest extends TestCase
             }
         }
         sort($expected);
-        sort($locations);
-
-        self::assertCount(32, $locations);
-        self::assertSame($expected, $locations);
+        return $expected;
     }
 
     public function testHomePageDescribesTheBusinessForSearchEngines(): void
@@ -104,6 +105,6 @@ final class SeoTest extends TestCase
 
     public function testOtherPagesHaveNoBusinessData(): void
     {
-        self::assertStringNotContainsString('application/ld+json', $this->get('/en/services')->body);
+        self::assertStringNotContainsString('application/ld+json', $this->get('/en/computer-support')->body);
     }
 }

@@ -82,9 +82,9 @@ final class RemoteSupportTest extends TestCase
         self::assertStringContainsString('href="/nl/remote-support"', substr($body, strpos($body, '<footer')));
     }
 
-    public function testServicesPageLinksToRemoteSupport(): void
+    public function testSupportPageLinksToRemoteSupport(): void
     {
-        self::assertStringContainsString('href="/en/remote-support"', $this->get($this->application(null), '/en/services')->body);
+        self::assertStringContainsString('href="/en/remote-support"', $this->get($this->application(null), '/en/computer-support')->body);
     }
 
     public static function unsafePortalUrls(): array

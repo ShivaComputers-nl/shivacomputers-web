@@ -3,8 +3,6 @@
 !composer.lock
 !config/
 !config/**
-!data/
-!data/**
 !public/
 !public/**
 !shiva-nav/
