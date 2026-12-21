@@ -10,7 +10,7 @@ use App\Framework\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/** HOME-01–12: one brand, two equal divisions, portfolio and support products, honest status, both languages. */
+/** Repair-only homepage: services, steps, trust and a clear contact path. */
 final class HomepageArchitectureTest extends TestCase
 {
     private function get(string $path): Response
@@ -21,106 +21,99 @@ final class HomepageArchitectureTest extends TestCase
         return $application->handle(new Request('GET', $path));
     }
 
-    /** The markup of one element, from its opening tag to the next closing tag of that name. */
-    private static function element(string $body, string $opening, string $closing): string
+    private function mainContent(string $body): string
     {
-        $start = (int) strpos($body, $opening);
-
-        return substr($body, $start, (int) strpos($body, $closing, $start) - $start);
+        self::assertSame(1, preg_match('#<main\b[^>]*>(.*?)</main>#s', $body, $match));
+        return $match[1];
     }
 
     public static function languages(): array
     {
         return [
-            'English' => ['en', 'Building software. Solving computer problems.', 'Explore software development', 'Explore computer support'],
-            'Dutch' => ['nl', 'Wij ontwikkelen software. Wij lossen computerproblemen op.', 'Ontdek onze softwarediensten', 'Ontdek onze computerondersteuning'],
+            'English' => ['en', 'Computer causing problems?', 'Request computer help'],
+            'Dutch' => ['nl', 'Problemen met je computer?', 'Computerhulp aanvragen'],
         ];
     }
 
     #[DataProvider('languages')]
-    public function testExactlyTwoEqualDivisionsInFixedOrder(string $language, string $title, string $developmentCta, string $supportCta): void
+    public function testOneHeadingAndProminentContactLink(string $language, string $title, string $cta): void
     {
         $body = $this->get('/' . $language)->body;
-        $divisions = self::element($body, 'class="section divisions"', '</section>');
-
         self::assertSame(1, substr_count($body, '<h1'));
         self::assertStringContainsString('<h1>' . $title . '</h1>', $body);
-        self::assertSame(2, substr_count($divisions, '<article class="division-card '));
-        self::assertSame(2, substr_count($divisions, 'class="button division-card__cta"'));
-        self::assertSame(2, substr_count($divisions, '<a class="button division-card__cta" href='), 'Both CTAs share one class set');
-        self::assertSame(2, substr_count($divisions, '<h2 id="division-'));
-
-        $development = strpos($divisions, 'division-card--development');
-        $support = strpos($divisions, 'division-card--support');
-        self::assertNotFalse($development);
-        self::assertNotFalse($support);
-        self::assertLessThan($support, $development);
-
-        self::assertStringContainsString('href="/' . $language . '/software-development">' . $developmentCta . '</a>', $divisions);
-        self::assertStringContainsString('href="/' . $language . '/computer-support">' . $supportCta . '</a>', $divisions);
+        self::assertStringContainsString('class="button button--primary" href="/' . $language . '/contact">' . $cta, $body);
     }
 
-    public function testBothDivisionCardsHaveTheSameStructure(): void
+    private function supportUrls(string $language): array
     {
-        $divisions = self::element($this->get('/en')->body, 'class="section divisions"', '</section>');
-        preg_match_all('#<article class="division-card division-card--(\w+)".*?</article>#s', $divisions, $cards);
-
-        self::assertCount(2, $cards[0]);
-        $shape = static fn (string $card): string => (string) preg_replace(['#>[^<]*<#', '#"[^"]*"#'], ['><', '""'], $card);
-        self::assertSame($shape($cards[0][0]), $shape($cards[0][1]), 'Same elements, classes aside from accent, and CTA');
-        self::assertSame(4, substr_count($cards[0][0], '<li>'));
-        self::assertSame(4, substr_count($cards[0][1], '<li>'));
+        $prefix = '/' . $language;
+        return [
+            $prefix . '/computer-support/repair-services',
+            $prefix . '/computer-support/repair-services#maintenance',
+            $prefix . '/computer-support/recovery',
+            $prefix . '/remote-support',
+        ];
     }
 
     #[DataProvider('languages')]
-    public function testPortfolioAndSupportProductsAreSecondarySections(string $language): void
+    public function testExactlyFourServiceCardsInFixedOrder(string $language): void
     {
-        $body = $this->get('/' . $language)->body;
-        $projects = self::element($body, 'id="home-projects"', '</section>');
-        $products = self::element($body, 'id="home-products"', '</section>');
-
-        self::assertGreaterThanOrEqual(1, substr_count($projects, '<article class="project">'));
-        self::assertStringContainsString('href="/' . $language . '/portfolio"', $projects);
-        self::assertSame(3, substr_count($products, 'class="product-card '));
-        self::assertStringNotContainsString('https://', $products, 'Home page product links are local introductions');
-    }
-
-    public function testStatusIsShownAsTextAndHonest(): void
-    {
-        $products = self::element($this->get('/en')->body, 'id="home-products"', '</section>');
-
-        self::assertSame(2, substr_count($products, '<span class="product-tag">In development</span>'));
-        self::assertStringNotContainsStringIgnoringCase('guarantee', $products);
-        self::assertStringNotContainsStringIgnoringCase('download', $products);
+        $main = $this->mainContent($this->get('/' . $language)->body);
+        preg_match_all('#<a class="info-card info-card--support" href="([^"]+)"#', $main, $cards);
+        self::assertSame($this->supportUrls($language), $cards[1]);
+        self::assertStringNotContainsString('https://', implode('', $cards[1]));
+        self::assertStringNotContainsString('division-card--development', $main);
     }
 
     #[DataProvider('languages')]
-    public function testNoInfrastructureAndNoScripts(string $language): void
+    public function testAllThreeRepairStepsAppearAfterTheServiceLinks(string $language): void
+    {
+        $main = $this->mainContent($this->get('/' . $language)->body);
+        self::assertSame(1, preg_match('#<ol class="steps steps--support">(.*?)</ol>#s', $main, $steps));
+        self::assertSame(3, substr_count($steps[1], '<li>'));
+        self::assertSame(3, substr_count($steps[1], '<h3>'));
+        self::assertLessThan(strpos($main, '<ol class="steps steps--support">'), strpos($main, 'class="info-grid"'));
+    }
+
+    #[DataProvider('languages')]
+    public function testNoSoftwarePortfolioInfrastructureOrExternalScripts(string $language): void
     {
         $body = $this->get('/' . $language)->body;
-
+        self::assertStringNotContainsString('/software-development', $body);
+        self::assertStringNotContainsString('/portfolio', $body);
         self::assertStringNotContainsStringIgnoringCase('infrastructu', $body);
         self::assertStringNotContainsString('<script src', $body);
-        self::assertStringContainsString('application/ld+json', $body, 'Organisation data stays on the home page');
+        self::assertStringContainsString('application/ld+json', $body);
     }
 
-    public function testSharedContactInvitationAndFooterRemain(): void
+    #[DataProvider('languages')]
+    public function testContactInvitationAndFooterRemain(string $language): void
     {
-        $body = $this->get('/nl')->body;
-
-        self::assertStringContainsString('Vertel ons over uw softwareproject of computerprobleem.', $body);
-        self::assertStringContainsString('href="/nl/contact"', $body);
-        self::assertStringContainsString('href="/nl/remote-support"', substr($body, (int) strpos($body, '<footer')));
-        self::assertStringContainsString('href="/nl/privacy"', substr($body, (int) strpos($body, '<footer')));
+        $body = $this->get('/' . $language)->body;
+        $footer = substr($body, (int) strpos($body, '<footer'));
+        self::assertStringContainsString('href="/' . $language . '/contact"', $body);
+        self::assertStringContainsString('href="/' . $language . '/remote-support"', $footer);
+        self::assertStringContainsString('href="/' . $language . '/privacy"', $footer);
     }
 
-    public function testDivisionCtaTargetsAnswer(): void
+    #[DataProvider('languages')]
+    public function testEveryHomepageLinkTargetsAnExistingPageOrAnchor(string $language): void
     {
-        $body = $this->get('/en')->body;
-        preg_match_all('#href="(/en[^"]*)"#', self::element($body, '<main', '</main>'), $links);
-
+        $main = $this->mainContent($this->get('/' . $language)->body);
+        preg_match_all('#href="(/' . $language . '[^"]*)"#', $main, $links);
+        self::assertNotEmpty($links[1]);
         foreach (array_unique($links[1]) as $link) {
-            self::assertSame(200, $this->get($link)->status, $link);
+            $this->assertLinkTarget($link);
+        }
+    }
+
+    private function assertLinkTarget(string $link): void
+    {
+        [$path, $fragment] = array_pad(explode('#', $link, 2), 2, null);
+        $response = $this->get($path);
+        self::assertSame(200, $response->status, $link);
+        if ($fragment !== null) {
+            self::assertStringContainsString('id="' . $fragment . '"', $response->body);
         }
     }
 }

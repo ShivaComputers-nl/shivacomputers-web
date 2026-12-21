@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShivaNav\Navigation;
 
-/** The shared menu kit in shiva-nav/ (identical in all three sites). */
+/** Repair-only main-site menu with stable cross-site navigation contracts. */
 final class SharedNavigationTest extends TestCase
 {
     private const SITES = ['main' => 'https://shivacomputers.nl', 'rescue' => 'https://rescue.shivacomputers.nl', 'assist' => 'https://assist.shivacomputers.nl'];
@@ -38,10 +38,10 @@ final class SharedNavigationTest extends TestCase
 
     public function testLinksToTheOwnSiteStayRelativeAndOthersBecomeAbsolute(): void
     {
-        // As rendered by the Assist site: every 2.0.0 link lives on the main site, so all become absolute.
+        // The Assist-site rendering uses absolute links to the main site.
         $links = self::links((new Navigation(self::SITES, 'assist'))->build('nl', 'assist', []));
         self::assertSame('https://shivacomputers.nl/nl/computer-support/assist', $links['assist-intro']['url']);
-        self::assertSame('https://shivacomputers.nl/nl/software-development', $links['development']['url']);
+        self::assertSame('https://shivacomputers.nl/nl/computer-support', $links['support']['url']);
         self::assertTrue($links['assist-intro']['external']);
 
         // As rendered by the main site: the same links stay relative.
@@ -54,21 +54,25 @@ final class SharedNavigationTest extends TestCase
     public function testEveryLinkHasTextInEnglishAndDutch(): void
     {
         $menu = require __DIR__ . '/../../shiva-nav/menu.php';
-        $check = function (array $texts): void {
-            self::assertArrayHasKey('en', $texts);
-            self::assertArrayHasKey('nl', $texts);
-        };
         foreach ($menu['labels'] as $label) {
-            $check($label);
+            $this->assertBilingualText($label);
         }
         foreach ($menu['items'] as $item) {
-            $check($item['label']);
+            $this->assertBilingualText($item['label']);
             foreach ($item['children'] ?? [] as $child) {
-                $check($child['label']);
-                $check($child['description']);
+                $this->assertBilingualText($child['label']);
+                $this->assertBilingualText($child['description']);
                 self::assertTrue(in_array($child['site'], Navigation::SITES, true));
             }
         }
+    }
+
+    private function assertBilingualText(array $texts): void
+    {
+        self::assertArrayHasKey('en', $texts);
+        self::assertArrayHasKey('nl', $texts);
+        self::assertNotSame('', trim($texts['en']));
+        self::assertNotSame('', trim($texts['nl']));
     }
 
     public function testCurrentPageMarksItsGroup(): void
@@ -77,19 +81,19 @@ final class SharedNavigationTest extends TestCase
         $groups = array_column($built['items'], 'active', 'key');
 
         self::assertTrue($groups['computer-support']);
-        self::assertFalse($groups['software-development']);
+        self::assertArrayNotHasKey('software-development', $groups);
         self::assertTrue(self::links($built)['remote']['current']);
     }
 
     public function testUnknownLanguageFallsBackToEnglish(): void
     {
-        self::assertSame('Computer Support', (new Navigation(self::SITES, 'main'))->build('de', null, [])['items'][2]['label']);
+        self::assertSame('Computer Support', (new Navigation(self::SITES, 'main'))->build('de', null, [])['items'][1]['label']);
     }
 
     public static function legacyKeys(): array
     {
         return [
-            'old services page' => ['services', 'software-development'],
+            'old services page' => ['services', 'computer-support'],
             'rescue product site' => ['rescue', 'computer-support'],
             'assist product site' => ['assist', 'computer-support'],
         ];
@@ -120,14 +124,13 @@ final class SharedNavigationTest extends TestCase
         self::assertSame(1, substr_count(substr($html, $mobileStart), 'aria-current="page"'), 'mobile');
     }
 
-    public function testSiteIdentifiersAndLinkKeysAreStable(): void
+    public function testSiteIdentifiersAndRepairOnlyLinkKeysAreStable(): void
     {
         self::assertSame(['main', 'rescue', 'assist'], Navigation::SITES);
         $links = self::links((new Navigation(self::SITES, 'main'))->build('en', null, []));
 
         self::assertSame(
-            ['home', 'development', 'websites', 'web-applications', 'custom-software', 'automation', 'portfolio',
-                'support', 'assist-intro', 'recovery-intro', 'remote', 'repair-services', 'about', 'contact'],
+            ['home', 'support', 'assist-intro', 'recovery-intro', 'remote', 'repair-services', 'about', 'contact'],
             array_keys($links),
         );
         self::assertStringNotContainsString('infrastructu', strtolower(json_encode($links, JSON_THROW_ON_ERROR)));

@@ -14,18 +14,13 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use function FastRoute\simpleDispatcher;
 
-/** The nine division pages: Software Design & Development and Computer Repair & Support. */
+/** The four dedicated computer repair and support pages. */
 final class DivisionRoutesTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../..';
 
     /** suffix => [English H1, Dutch H1] */
     private const PAGES = [
-        '/software-development' => ['Software Design &amp; Development', 'Softwareontwerp en -ontwikkeling'],
-        '/software-development/websites' => ['Website development', 'Websiteontwikkeling'],
-        '/software-development/web-applications' => ['Web applications', 'Webapplicaties'],
-        '/software-development/custom-software' => ['Custom software', 'Software op maat'],
-        '/software-development/automation' => ['Automation &amp; integration', 'Automatisering en integratie'],
         '/computer-support' => ['Computer Repair &amp; Support', 'Computerreparatie en ondersteuning'],
         '/computer-support/assist' => ['Shiva Assist', 'Shiva Assist'],
         '/computer-support/recovery' => ['Shiva Recovery', 'Shiva Recovery'],
@@ -75,14 +70,19 @@ final class DivisionRoutesTest extends TestCase
         self::assertSame(1, substr_count($body, '<h1'));
         self::assertStringContainsString('<h1>' . $heading . '</h1>', $body);
         self::assertStringContainsString('<title>' . $heading . ' | Shiva Computers</title>', $body);
-        self::assertStringContainsString('rel="canonical" href="' . $base . '/' . $language . $suffix . '"', $body);
-        self::assertStringContainsString('hreflang="nl" href="' . $base . '/nl' . $suffix . '"', $body);
-        self::assertStringContainsString('hreflang="en" href="' . $base . '/en' . $suffix . '"', $body);
-        self::assertStringContainsString('hreflang="x-default" href="' . $base . '/en' . $suffix . '"', $body);
+        $this->assertCanonicalAndAlternateLinks($body, $base, $language, $suffix);
         self::assertStringContainsString('<meta name="robots" content="index,follow">', $body);
         self::assertStringNotContainsString('application/ld+json', $body);
         self::assertStringNotContainsString('<script', $body);
         self::assertArrayHasKey('Content-Security-Policy', $response->headers);
+    }
+
+    private function assertCanonicalAndAlternateLinks(string $body, string $base, string $language, string $suffix): void
+    {
+        self::assertStringContainsString('rel="canonical" href="' . $base . '/' . $language . $suffix . '"', $body);
+        self::assertStringContainsString('hreflang="nl" href="' . $base . '/nl' . $suffix . '"', $body);
+        self::assertStringContainsString('hreflang="en" href="' . $base . '/en' . $suffix . '"', $body);
+        self::assertStringContainsString('hreflang="x-default" href="' . $base . '/en' . $suffix . '"', $body);
     }
 
     #[DataProvider('pages')]
@@ -93,32 +93,25 @@ final class DivisionRoutesTest extends TestCase
         self::assertStringContainsString('class="snav-lang" href="/' . $other . $suffix . '"', $this->get('/' . $language . $suffix)->body);
     }
 
-    public function testTitlesAndDescriptionsAreUniquePerLanguage(): void
+    public static function languages(): array
     {
-        foreach (['en', 'nl'] as $language) {
-            $titles = [];
-            $descriptions = [];
-            foreach ([...array_keys(self::PAGES), '', '/services', '/portfolio', '/about', '/contact', '/privacy', '/remote-support'] as $suffix) {
-                $body = $this->get('/' . $language . $suffix)->body;
-                preg_match('#<title>(.*?)</title>#', $body, $title);
-                preg_match('#<meta name="description" content="(.*?)">#', $body, $description);
-                $titles[] = $title[1];
-                $descriptions[] = $description[1];
-            }
-            self::assertSame($titles, array_unique($titles), $language . ' titles');
-            self::assertSame($descriptions, array_unique($descriptions), $language . ' descriptions');
-        }
+        return [['en'], ['nl']];
     }
 
-    public function testDevelopmentOverviewLinksToEveryServiceAndThePortfolio(): void
+    #[DataProvider('languages')]
+    public function testTitlesAndDescriptionsAreUniquePerLanguage(string $language): void
     {
-        $body = $this->get('/nl/software-development')->body;
-
-        foreach (['websites', 'web-applications', 'custom-software', 'automation'] as $service) {
-            self::assertStringContainsString('href="/nl/software-development/' . $service . '"', $body);
+        $titles = [];
+        $descriptions = [];
+        foreach ([...array_keys(self::PAGES), '', '/about', '/contact', '/privacy', '/remote-support'] as $suffix) {
+            $body = $this->get('/' . $language . $suffix)->body;
+            self::assertSame(1, preg_match('#<title>(.*?)</title>#', $body, $title));
+            self::assertSame(1, preg_match('#<meta name="description" content="(.*?)">#', $body, $description));
+            $titles[] = $title[1];
+            $descriptions[] = $description[1];
         }
-        self::assertStringContainsString('href="/nl/portfolio"', $body);
-        self::assertStringContainsString('href="/nl/contact"', $body);
+        self::assertSame($titles, array_unique($titles), $language . ' titles');
+        self::assertSame($descriptions, array_unique($descriptions), $language . ' descriptions');
     }
 
     public function testSupportOverviewGroupsTheThreeProductsAndRepairServices(): void
@@ -181,7 +174,7 @@ final class DivisionRoutesTest extends TestCase
 
     public function testPostIsNotAllowedOnDivisionPages(): void
     {
-        $response = $this->get('/en/software-development', [], 'POST');
+        $response = $this->get('/en/computer-support', [], 'POST');
 
         self::assertSame(405, $response->status);
         self::assertSame('GET, HEAD', $response->headers['Allow']);

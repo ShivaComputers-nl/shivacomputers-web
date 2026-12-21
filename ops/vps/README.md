@@ -1,5 +1,22 @@
 # Website operations • 16 December 2026
 
+## Current repair-only release planning — 21 December 2026
+
+The existing live release is distinct from this offline redesign candidate, and the 16 December migration evidence below is kept intact. Main source base for the review snapshot was `3b199f1538f04a2383c474c163f91f1c09b67057`; develop was last observed as `6c7f972d1a2073429d8374e3c5a5bf535f811121`. Refresh both before integration; use the **exact accepted SHA** and immutable image identity for staging, not a fictional SHA or current production marker.
+
+The previous VPS Dockerfile included `COPY data/ data/`, incompatible with the removed software/portfolio data directory in this candidate; repair the obsolete Dockerfile copy/ignore and local Compose mount inside approved scope, then verify from a clean tracked-files build. Do not keep retired application datasets merely to make a stale build pass. Archived portfolio images retained remotely pending SannaSoft confirmation are separate.
+
+### Staging and release checklist (pending verification)
+
+1. Build on a disposable Linux Docker host with PHP 8.5. Verify locked dependencies, package/image pins, Apache configuration and private runtime storage. Never attach live queue or credentials; file transport and `CONTENT_APPROVED=false` for rehearsal. Retain private localhost binding.
+2. Verify exact revision marker, all 18 canonical URLs and special routes in [the repair route contract](../../docs/WEBSITE_SITEMAP.md), English/Dutch language switching, sitemap/robots, retired software 404s, legacy services redirect, help/hulp fallback, 405/404 behavior, private-path denial and relevant security headers. Verify synthetic contact token/validation, rate limits, file persistence and rollback readiness; no outbound test mail.
+3. Before production, obtain exact accepted source/evidence, owner decision on content/indexing/privacy, verified SannaSoft mapping/legacy URL transition and independent release authorization. No automatic changes to mail, DNS, live storage, product sites, or PowerWeb rollback. The historical disabled PowerWeb workflow expects the former 32 routes and is not the VPS release mechanism; do not enable or dispatch it.
+4. Save the previous image/config identity and backup/restore acceptance, release only in approved window, verify exact marker and same repair routes on apex/www, HTTPS, contact delivery under explicit synthetic live-mail authorization, and rollback if needed. No production success claim until independently observed.
+
+Existing documented Docker rehearsal and host-check instructions below remain historical/operational references. Review them against the exact release environment and do not treat older results or the workflow as approval to deploy.
+
+---
+
 ## What was verified
 
 The public apex and www release markers both name shivacomputers-vps-reconcile-01.

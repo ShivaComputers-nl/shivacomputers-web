@@ -45,7 +45,11 @@ jobs:
           docker compose exec -T -u www-data web test -w /var/lib/shiva-contact
           for lang in en nl; do
             curl -fsS "$base/$lang" -o /tmp/home
-            grep -Fq 'https://boekhouding.shivacomputers.nl' /tmp/home
+            grep -Fq '<footer class="site-footer">' /tmp/home
+            if grep -Fq 'https://boekhouding.shivacomputers.nl' /tmp/home; then
+              echo "Unexpected Bookkeeping link on /$lang" >&2
+              exit 1
+            fi
             curl -fsS "$base/$lang/contact" -o /tmp/contact
             grep -iq '<form' /tmp/contact
           done

@@ -24,7 +24,7 @@ measure_cpu() {
 check_services() {
     systemctl is-active --quiet caddy || return 1
     systemctl is-active --quiet docker || return 1
-    curl -fsS --max-time 5 http://127.0.0.1:18082/en | grep -F 'boekhouding.shivacomputers.nl' >/dev/null
+    curl -fsS --max-time 5 http://127.0.0.1:18082/en | grep -F '<footer class="site-footer">' >/dev/null
 }
 probe() {
     local disk memory cpu state=down age=-1

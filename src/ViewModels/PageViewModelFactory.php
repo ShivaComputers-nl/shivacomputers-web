@@ -25,33 +25,53 @@ final class PageViewModelFactory
 
     public function create(Language $language, Page $page): PageViewModel
     {
-        $indexable = $page->isIndexable();
         $business = $this->businessDetails->get();
+        $other = $language->other();
 
         return new PageViewModel(
+            ...$this->metadata($language, $page),
             language: $language,
-            title: $this->translator->text($language, 'meta.' . $page->value . '.title'),
-            description: $this->translator->text($language, 'meta.' . $page->value . '.description'),
-            robots: $indexable && $this->contentApproved ? 'index,follow' : 'noindex,follow',
-            canonicalUrl: $indexable ? $this->baseUrl . $page->path($language) : null,
-            alternateUrls: $indexable ? [
-                'nl' => $this->baseUrl . $page->path(Language::Dutch),
-                'en' => $this->baseUrl . $page->path(Language::English),
-                'x-default' => $this->baseUrl . $page->path(Language::DEFAULT),
-            ] : [],
-            shivaNav: $this->navigation->build($language->value, $page->navigationKey(), [[
-                'code' => $language->other()->value,
-                'name' => $this->translator->text($language, 'nav.switch'),
-                'title' => $this->translator->text($language, 'nav.switch_title'),
-                'url' => $page->path($language->other()),
-            ]]),
-            languageSwitchUrl: $page->path($language->other()),
-            otherLanguage: $language->other(),
+            shivaNav: $this->navigation->build($language->value, $page->navigationKey(), $this->languageLinks($language, $page)),
+            languageSwitchUrl: $page->path($other),
+            otherLanguage: $other,
             business: $business,
             showPreviewNotice: !$this->contentApproved,
             showScreenshotPlaceholders: $this->isDevelopment,
             structuredData: $page === Page::Home ? $this->organisationData($language, $business) : null,
         );
+    }
+
+    private function metadata(Language $language, Page $page): array
+    {
+        $key = 'meta.' . $page->value;
+        $indexable = $page->isIndexable();
+
+        return [
+            'title' => $this->translator->text($language, $key . '.title'),
+            'description' => $this->translator->text($language, $key . '.description'),
+            'robots' => $indexable && $this->contentApproved ? 'index,follow' : 'noindex,follow',
+            'canonicalUrl' => $indexable ? $this->baseUrl . $page->path($language) : null,
+            'alternateUrls' => $indexable ? $this->alternateUrls($page) : [],
+        ];
+    }
+
+    private function alternateUrls(Page $page): array
+    {
+        return [
+            'nl' => $this->baseUrl . $page->path(Language::Dutch),
+            'en' => $this->baseUrl . $page->path(Language::English),
+            'x-default' => $this->baseUrl . $page->path(Language::DEFAULT),
+        ];
+    }
+
+    private function languageLinks(Language $language, Page $page): array
+    {
+        return [[
+            'code' => $language->other()->value,
+            'name' => $this->translator->text($language, 'nav.switch'),
+            'title' => $this->translator->text($language, 'nav.switch_title'),
+            'url' => $page->path($language->other()),
+        ]];
     }
 
     /** schema.org data that tells search engines who the business is (JSON-LD). */
@@ -66,26 +86,32 @@ final class PageViewModelFactory
             'logo' => $this->baseUrl . '/assets/img/favicon.svg',
             'areaServed' => 'NL',
         ];
-        if ($business->email) {
-            $data['email'] = $business->email;
-        }
-        if ($business->phone) {
-            $data['telephone'] = str_replace(' ', '', $business->phone);
-        }
-        if ($business->vat) {
-            $data['vatID'] = $business->vat;
-        }
-        // The address is stored as "Street 1, 1234 AB City".
-        if ($business->address && preg_match('/^(.+),\s*(\d{4}\s?[A-Z]{2})\s+(.+)$/', $business->address, $m) === 1) {
-            $data['address'] = [
-                '@type' => 'PostalAddress',
-                'streetAddress' => $m[1],
-                'postalCode' => $m[2],
-                'addressLocality' => $m[3],
-                'addressCountry' => 'NL',
-            ];
+        $data += $this->organisationContact($business);
+        $data += $this->organisationAddress($business);
+        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_THROW_ON_ERROR);
+    }
+
+    private function organisationContact(BusinessDetails $business): array
+    {
+        return array_filter([
+            'email' => $business->email,
+            'telephone' => $business->phone ? str_replace(' ', '', $business->phone) : null,
+            'vatID' => $business->vat,
+        ]);
+    }
+
+    private function organisationAddress(BusinessDetails $business): array
+    {
+        if (!$business->address || preg_match('/^(.+),\s*(\d{4}\s?[A-Z]{2})\s+(.+)$/', $business->address, $match) !== 1) {
+            return [];
         }
 
-        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_THROW_ON_ERROR);
+        return ['address' => [
+            '@type' => 'PostalAddress',
+            'streetAddress' => $match[1],
+            'postalCode' => $match[2],
+            'addressLocality' => $match[3],
+            'addressCountry' => 'NL',
+        ]];
     }
 }

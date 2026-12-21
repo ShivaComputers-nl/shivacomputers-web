@@ -1,5 +1,28 @@
 # Shiva Computers — Website Specification
 
+## Current functional specification — repair-only direction (21 December 2026)
+
+**Scope:** ShivaComputers.nl provides computer repair, maintenance, diagnostics, recovery assessment, remote-support information and customer enquiries. Software portfolio/development belongs to SannaSoft.com; ShivaComputers.org is the planned business/project hub. Keep Assist, Recovery, Remote and bookkeeping separate. Private infrastructure is never exposed. The public website does not run remote sessions or repair software.
+
+**Architecture:** native PHP MVC, Composer lock and FastRoute, bilingual English-default/Dutch, fixed locale routes, escaped views and dependency injection. Preserve the existing contact validation, timing/token, fail-closed rate limiting, storage locking, explicit delivery/fallback/uncertain outcomes and security headers. No real mail or customer records in test environments. Product links use existing validated origins and truthful availability; no automatic sessions or unsupported guarantees. Follow SC-STD-001.
+
+| Current functional requirement | Acceptance target (not a new pass claim) |
+|---|---|
+| RP-01 Business scope | Home/navigation/sitemap/copy focus on repair and maintenance; no software portfolio, bookkeeping, infrastructure or software development navigation. |
+| RP-02 Customer journey | Home → select support area → learn next steps → request computer help; clear primary CTA, equivalent bilingual pages. |
+| RP-03 Page contract | Nine logical pages per locale; exact 18 canonical URLs, reciprocal language alternates, English-default root and same-page language switching (see route contract). |
+| RP-04 Compatibility | `/<lang>/services` 301 to support; six retired software/portfolio paths currently 404. Preserve future language-matched SannaSoft mapping; no cross-domain permanent redirect before destination/transition verification. Retain archived portfolio images on remote branch until verified. |
+| RP-05 Contact/remote | Existing contact protections, explicit delivery outcomes, remote consent and validated portal fallback, help/hulp shortcuts and private storage retained. |
+| RP-06 Accessibility | Responsive layout, mobile/menu parity, visible keyboard focus, readable contrast and 200% zoom; manual browser checks required, do not infer compliance. |
+| RP-07 Quality | All PHP lint/full PHPUnit and focused checks pass against reviewed source. Changed callables comply with SC-STD-001; report legacy findings separately. |
+| RP-08 Release | Isolated Linux PHP 8.5 staging, exact source/image, no-index and file-only test transport, route/security checks, owner approval, rollback and independent post-release verification. |
+
+[Technical architecture](docs/ARCHITECTURE.md) details boundaries; [business architecture](docs/BUSINESS_ARCHITECTURE.md) describes domain ownership; [route contract](docs/WEBSITE_SITEMAP.md) is authoritative for the local repair route inventory. The current snapshot is not accepted or deployed by this specification alone.
+
+The original two-division SC-ARCH-001 specification below is historical and retained intact. It does not apply its 32-URL/portfolio requirements or PowerWeb release mechanics to the new repair website. Applicable security/engineering rules remain in force; preserve historical evidence and explicit approvals, do not infer release permission from revised documentation.
+
+---
+
 SC-ARCH-001 revision 1.1 / `SC-WEB-RELEASE-001` candidate. **Checkpoint SC-WEB-RELEASE-001 (28 November 2026).** SC-MASTER-001 P01–P05 is implemented in `develop`, and `SC-WEB-RELEASE-001` adds bounded local contact-flow security/reliability hardening (`F01`–`F05`), deployment safety planning (`F06`–`F07`), bilingual content approval register, five-repo read-only coordination, and mandatory `SC-STD-001` engineering standards atop `develop` `ff90aafe4af6da1db46dcf95e00f4b4504f2df34`. The redesign and candidate are **not deployed**: `main` (`9e18f6ac194a3e43205b2c243c821d5430cdfba0`) and production remain unchanged. Historical *baseline* and *SC-WEB-R02* sections are kept as provenance; current readiness and evidence are in [`docs/RELEASE-READINESS.md`](docs/RELEASE-READINESS.md), [`docs/CONTENT-APPROVAL.md`](docs/CONTENT-APPROVAL.md), [`docs/STRATO-DEPLOYMENT-SAFETY.md`](docs/STRATO-DEPLOYMENT-SAFETY.md), and [`docs/WEBSITE_ACCEPTANCE.md`](docs/WEBSITE_ACCEPTANCE.md).
 
 ## Authority and business decisions
