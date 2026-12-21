@@ -77,25 +77,25 @@ final class SharedNavigationTest extends TestCase
 
     public function testCurrentPageMarksItsGroup(): void
     {
-        $built = (new Navigation(self::SITES, 'main'))->build('en', 'remote', []);
+        $built = (new Navigation(self::SITES, 'main'))->build('en', 'assist-intro', []);
         $groups = array_column($built['items'], 'active', 'key');
 
-        self::assertTrue($groups['computer-support']);
+        self::assertTrue($groups['tools']);
         self::assertArrayNotHasKey('software-development', $groups);
-        self::assertTrue(self::links($built)['remote']['current']);
+        self::assertTrue(self::links($built)['assist-intro']['current']);
     }
 
     public function testUnknownLanguageFallsBackToEnglish(): void
     {
-        self::assertSame('Computer Support', (new Navigation(self::SITES, 'main'))->build('de', null, [])['items'][1]['label']);
+        self::assertSame('Repair Services', (new Navigation(self::SITES, 'main'))->build('de', null, [])['items'][1]['label']);
     }
 
     public static function legacyKeys(): array
     {
         return [
-            'old services page' => ['services', 'computer-support'],
-            'rescue product site' => ['rescue', 'computer-support'],
-            'assist product site' => ['assist', 'computer-support'],
+            'old services page' => ['services', 'tools'],
+            'rescue product site' => ['rescue', 'tools'],
+            'assist product site' => ['assist', 'tools'],
         ];
     }
 
@@ -130,7 +130,7 @@ final class SharedNavigationTest extends TestCase
         $links = self::links((new Navigation(self::SITES, 'main'))->build('en', null, []));
 
         self::assertSame(
-            ['home', 'support', 'assist-intro', 'recovery-intro', 'remote', 'repair-services', 'about', 'contact'],
+            ['home', 'repair-services', 'remote', 'assist-intro', 'recovery-intro', 'support', 'about', 'contact'],
             array_keys($links),
         );
         self::assertStringNotContainsString('infrastructu', strtolower(json_encode($links, JSON_THROW_ON_ERROR)));
