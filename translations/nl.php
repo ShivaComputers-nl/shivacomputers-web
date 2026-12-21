@@ -93,7 +93,7 @@ return [
     'contact.privacy_note' => 'Ik gebruik uw gegevens alleen om uw bericht te beantwoorden.',
     'contact.privacy_link' => 'Lees de privacyverklaring',
     'contact.sent_title' => 'Bedankt. Uw bericht is geaccepteerd voor verzending.',
-    'contact.sent_text' => 'Uw bericht is geaccepteerd voor verzending. Meestal reageer ik binnen twee werkdagen. Bel gerust als het dringend is.',
+    'contact.sent_text' => 'Uw bericht is geaccepteerd voor verzending. Ik reageer zo snel mogelijk. Bel gerust als het dringend is.',
     'contact.stored_title' => 'Uw bericht is opgeslagen voor opvolging.',
     'contact.stored_text' => 'E-mailbezorging is tijdelijk niet beschikbaar, daarom is uw bericht privé opgeslagen voor behandeling. Mail of bel gerust als het dringend is.',
     'contact.error.summary' => 'Controleer de velden die hieronder zijn gemarkeerd.',
