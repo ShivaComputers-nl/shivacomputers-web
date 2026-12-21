@@ -1,0 +1,53 @@
+name: Isolated website acceptance QA
+on:
+  push:
+    branches: [codex/final-acceptance-qa]
+permissions:
+  contents: read
+jobs:
+  browser-qa:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      REVISION: b74d34bb5861d2193f3e3547587bc5048bced75f
+      COMPOSE_FILE: ops/vps/compose.yaml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify QA-only scope
+        run: |
+          git merge-base --is-ancestor "$REVISION" HEAD
+          test "$(git diff --name-only "$REVISION" HEAD)" = "$(printf '%s\n' .github/workflows/acceptance-qa.yml qa/acceptance.cjs)"
+          node --check qa/acceptance.cjs
+      - name: Build isolated website
+        run: |
+          set -euo pipefail
+          docker compose config --quiet
+          docker compose build
+          docker compose up -d
+          for i in {1..20}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:18083/release.txt -o /tmp/qa-revision; then break; fi
+            sleep 2
+          done
+          test "$(cat /tmp/qa-revision)" = "$REVISION"
+          docker compose exec -T web sh -c 'test "$MAIL_TRANSPORT" = file'
+      - name: Install browser QA tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa-deps" --no-audit --no-fund --save-exact playwright@1.58.2 axe-core@4.10.3
+          "$RUNNER_TEMP/qa-deps/node_modules/.bin/playwright" install --with-deps chromium firefox
+      - name: Run cross-browser accessibility and layout checks
+        run: |
+          NODE_PATH="$RUNNER_TEMP/qa-deps/node_modules" QA_OUTPUT="$RUNNER_TEMP/qa-output" node qa/acceptance.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-browser-qa
+          path: ${{ runner.temp }}/qa-output
+          retention-days: 3
+          if-no-files-found: warn
+      - name: Remove disposable runner containers
+        if: always()
+        run: docker compose down --volumes
