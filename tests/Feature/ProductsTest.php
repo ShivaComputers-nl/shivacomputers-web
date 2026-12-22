@@ -63,12 +63,12 @@ final class ProductsTest extends TestCase
     }
 
     #[DataProvider('languages')]
-    public function testSharedMenuGroupsEverythingInFourItems(string $language): void
+    public function testSharedMenuGroupsEverythingInSixTopLevelItems(string $language): void
     {
         $menu = self::navigation($this->get('/' . $language)->body);
-        self::assertSame(4, substr_count($menu, '<li><a class="snav-link') + substr_count($menu, '<li class="snav-group">'));
+        self::assertSame(6, substr_count($menu, '<li><a class="snav-link') + substr_count($menu, '<li class="snav-group">'));
         self::assertInOrder($this->menuOrder($language), $menu);
-        self::assertSame(5, substr_count($menu, '<li><a href='));
+        self::assertSame(3, substr_count($menu, '<li><a href='));
         self::assertStringNotContainsString('https://', $menu);
         self::assertStringNotContainsString('/software-development', $menu);
         self::assertStringNotContainsString('/portfolio', $menu);
@@ -79,12 +79,12 @@ final class ProductsTest extends TestCase
     {
         return [
             'href="/' . $language . '"',
-            '<summary class="snav-link">' . ($language === 'nl' ? 'Computerondersteuning' : 'Computer Support') . '</summary>',
-            'href="/' . $language . '/computer-support"',
+            'href="/' . $language . '/computer-support/repair-services"',
+            'href="/' . $language . '/remote-support"',
+            '<summary class="snav-link">Tools</summary>',
             'href="/' . $language . '/computer-support/assist"',
             'href="/' . $language . '/computer-support/recovery"',
-            'href="/' . $language . '/remote-support"><strong>Shiva Remote',
-            'href="/' . $language . '/computer-support/repair-services"',
+            'href="/' . $language . '/computer-support"',
             'href="/' . $language . '/about"',
             'href="/' . $language . '/contact"',
         ];
@@ -116,11 +116,11 @@ final class ProductsTest extends TestCase
     {
         return [
             'home' => ['/en', 'class="snav-link is-active" href="/en" aria-current="page">Home</a>'],
-            'support overview' => ['/nl/computer-support', 'href="/nl/computer-support" aria-current="page"><strong>Overzicht'],
+            'repair services' => ['/en/computer-support/repair-services', 'class="snav-link is-active" href="/en/computer-support/repair-services" aria-current="page">Repair Services</a>'],
+            'remote support' => ['/nl/remote-support', 'class="snav-link is-active" href="/nl/remote-support" aria-current="page">Hulp op afstand</a>'],
             'assist introduction' => ['/en/computer-support/assist', 'href="/en/computer-support/assist" aria-current="page"><strong>Shiva Assist'],
             'recovery introduction' => ['/en/computer-support/recovery', 'href="/en/computer-support/recovery" aria-current="page"><strong>Shiva Recovery'],
-            'repair services' => ['/en/computer-support/repair-services', 'href="/en/computer-support/repair-services" aria-current="page"><strong>Repair services'],
-            'remote support' => ['/nl/remote-support', 'href="/nl/remote-support" aria-current="page"><strong>Shiva Remote'],
+            'support overview' => ['/nl/computer-support', 'href="/nl/computer-support" aria-current="page"><strong>Overzicht'],
             'about' => ['/nl/about', 'href="/nl/about" aria-current="page">Over ons</a>'],
             'contact' => ['/en/contact', 'href="/en/contact" aria-current="page">Contact</a>'],
         ];
@@ -135,10 +135,10 @@ final class ProductsTest extends TestCase
     public function testDropdownOfTheCurrentPageIsHighlighted(): void
     {
         $menu = self::navigation($this->get('/en')->body);
-        self::assertStringContainsString('<summary class="snav-link">Computer Support</summary>', $menu);
-        $support = self::navigation($this->get('/en/remote-support')->body);
-        self::assertStringContainsString('<summary class="snav-link is-active">Computer Support</summary>', $support);
-        self::assertStringNotContainsString('Software Development', $support);
+        self::assertStringContainsString('<summary class="snav-link">Tools</summary>', $menu);
+        $tools = self::navigation($this->get('/en/computer-support/assist')->body);
+        self::assertStringContainsString('<summary class="snav-link is-active">Tools</summary>', $tools);
+        self::assertStringNotContainsString('Software Development', $tools);
     }
 
     public function testEveryPageMarksAtMostOneLinkAsCurrent(): void

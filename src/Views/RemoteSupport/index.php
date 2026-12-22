@@ -49,9 +49,9 @@ $phoneLink = $phone !== null ? 'tel:' . preg_replace('/[^0-9+]/', '', $phone) : 
 
 <section class="section section--white">
     <div class="wrap">
-        <h2 class="section-heading"><?= e($t->text('remote.windows_heading')) ?></h2>
+        <h2 class="section-heading" id="windows-compatibility-heading"><?= e($t->text('remote.windows_heading')) ?></h2>
         <p class="section-intro"><?= e($t->text('remote.windows_intro')) ?></p>
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="windows-compatibility-heading">
             <table class="os-table">
                 <thead>
                     <tr>
