@@ -51,3 +51,84 @@ jobs:
       - name: Remove disposable runner containers
         if: always()
         run: docker compose down --volumes
+  ast-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AUDIT_BASE: b74d34bb5861d2193f3e3547587bc5048bced75f
+      AUDIT_CANDIDATE: c78a0a58d63d0a8307407f621168cea5008c8c63
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+      - name: Install locked parser
+        run: composer install --no-interaction --no-progress
+      - name: Audit changed callables using locked PHP Parser
+        run: |
+          php <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $base = getenv('AUDIT_BASE');
+          $candidate = getenv('AUDIT_CANDIDATE');
+          $parser = (new PhpParser\ParserFactory())->createForNewestSupportedVersion();
+          $finder = new PhpParser\NodeFinder();
+          function relevantLines(string $source): array {
+              $lines = [];
+              $line = 1;
+              foreach (token_get_all($source) as $token) {
+                  $id = is_array($token) ? $token[0] : null;
+                  $text = is_array($token) ? $token[1] : $token;
+                  $parts = explode("\n", $text);
+                  if (!in_array($id, [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE, T_OPEN_TAG, T_CLOSE_TAG], true)) {
+                      foreach ($parts as $offset => $part) {
+                          if (trim($part) !== '') $lines[$line + $offset] = true;
+                      }
+                  }
+                  $line += count($parts) - 1;
+              }
+              return $lines;
+          }
+          function bodyLineCount($node, array $lines): int {
+              $stmts = $node->getStmts();
+              if (!$stmts) return 0;
+              $first = $stmts[0]->getStartLine();
+              $last = end($stmts)->getEndLine();
+              return count(array_filter(array_keys($lines), fn($line) => $line >= $first && $line <= $last));
+          }
+          function inventory(string $source, $parser, $finder): array {
+              $nodes = $finder->findInstanceOf($parser->parse($source), PhpParser\Node\FunctionLike::class);
+              $lines = relevantLines($source);
+              $result = [];
+              $anonymous = 0;
+              foreach ($nodes as $node) {
+                  $key = isset($node->name) ? (string) $node->name : 'anonymous-' . ++$anonymous;
+                  $text = substr($source, $node->getStartFilePos(), $node->getEndFilePos() - $node->getStartFilePos() + 1);
+                  $result[$key] = ['hash' => hash('sha256', $text), 'body_lines' => bodyLineCount($node, $lines)];
+              }
+              return $result;
+          }
+          $paths = explode("\n", trim(shell_exec("git diff --name-only $base $candidate -- '*.php'")));
+          $changed = $legacy = $violations = [];
+          foreach ($paths as $path) {
+              $oldSource = shell_exec('git show ' . escapeshellarg("$base:$path"));
+              $newSource = shell_exec('git show ' . escapeshellarg("$candidate:$path"));
+              if (!is_string($oldSource) || !is_string($newSource)) throw new RuntimeException("Cannot read $path");
+              $old = inventory($oldSource, $parser, $finder);
+              foreach (inventory($newSource, $parser, $finder) as $name => $record) {
+                  $entry = ['path' => $path, 'callable' => $name, 'body_lines' => $record['body_lines']];
+                  if (($old[$name]['hash'] ?? null) === $record['hash']) {
+                      if ($record['body_lines'] > 15) $legacy[] = $entry;
+                      continue;
+                  }
+                  $changed[] = $entry;
+                  if ($record['body_lines'] > 15) $violations[] = $entry;
+              }
+          }
+          echo json_encode(['changed_php_paths' => $paths, 'changed_callables' => $changed, 'untouched_legacy_debt_in_changed_paths' => $legacy, 'violations' => $violations], JSON_PRETTY_PRINT), "\n";
+          exit($violations ? 1 : 0);
+          PHP
