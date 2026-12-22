@@ -138,6 +138,8 @@ final class ContactReliabilityTest extends TestCase
 
         self::assertStringContainsString('Thank you. Your message has been accepted for delivery.', $enSent->body);
         self::assertStringContainsString('Bedankt. Uw bericht is geaccepteerd voor verzending.', $nlSent->body);
+        self::assertStringContainsString('I will reply as soon as possible.', $enSent->body);
+        self::assertStringContainsString('Ik reageer zo snel mogelijk.', $nlSent->body);
         self::assertStringNotContainsString('six-digit code', $enRemote->body);
     }
 
@@ -150,6 +152,21 @@ final class ContactReliabilityTest extends TestCase
 
         self::assertSame(429, $sixth->status);
         self::assertCount(5, glob($this->isolatedStorage . '/unsent/*.txt') ?: []);
+    }
+
+    public function testMailRecipientHonorsEnvironmentAndKeepsDefault(): void
+    {
+        $previous = getenv('MAIL_TO');
+        try {
+            putenv('MAIL_TO=recipient@example.test');
+            $configured = require __DIR__ . '/../../config/app.php';
+            self::assertSame('recipient@example.test', $configured['mail']['to']);
+            putenv('MAIL_TO');
+            $default = require __DIR__ . '/../../config/app.php';
+            self::assertSame('Shiva.almere@gmail.com', $default['mail']['to']);
+        } finally {
+            putenv($previous === false ? 'MAIL_TO' : 'MAIL_TO=' . $previous);
+        }
     }
 
     public function testStorageRootStaysOutsidePublicDirectoryAndApprovalFlagPreservesIndexing(): void

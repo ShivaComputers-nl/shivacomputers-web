@@ -81,6 +81,16 @@ final class RemoteSupportTest extends TestCase
         self::assertStringContainsString('href="/nl/remote-support"', substr($body, strpos($body, '<footer')));
     }
 
+    public function testWindowsCompatibilityTableIsKeyboardAccessibleInBothLanguages(): void
+    {
+        $application = $this->application(null);
+        foreach (['en', 'nl'] as $language) {
+            $body = $this->get($application, '/' . $language . '/remote-support')->body;
+            self::assertStringContainsString('id="windows-compatibility-heading"', $body);
+            self::assertStringContainsString('class="table-scroll" tabindex="0" role="region" aria-labelledby="windows-compatibility-heading"', $body);
+        }
+    }
+
     public function testSupportPageLinksToRemoteSupport(): void
     {
         self::assertStringContainsString('href="/en/remote-support"', $this->get($this->application(null), '/en/computer-support')->body);
