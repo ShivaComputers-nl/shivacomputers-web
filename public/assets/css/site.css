@@ -194,7 +194,7 @@ a:hover { color: var(--blue-dark); }
 }
 .steps p { margin-top: 0.5rem; }
 
-.prose { max-width: 44rem; }
+.prose { max-width: 44rem; overflow-wrap: anywhere; hyphens: auto; }
 .prose p + p { margin-top: 1rem; }
 .prose h2 { margin: 2.5rem 0 0.75rem; font-size: 1.5rem; }
 .prose h2:first-child { margin-top: 0; }
