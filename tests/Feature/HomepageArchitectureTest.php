@@ -50,7 +50,7 @@ final class HomepageArchitectureTest extends TestCase
         $details = $this->contactDetails($this->get('/' . $language)->body);
 
         self::assertSame($this->contactDetails($this->get('/' . $language . '/contact')->body), $details);
-        self::assertStringContainsString('href="mailto:shiva@shivacomputers.nl"', $details);
+        self::assertStringContainsString('href="mailto:support@shivacomputers.nl"', $details);
         self::assertStringContainsString('href="tel:+31628405019"', $details);
         self::assertStringContainsString('Fagotstraat 74, 1312 LC Almere', $details);
         self::assertStringContainsString('74760378', $details);
