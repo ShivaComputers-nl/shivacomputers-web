@@ -40,7 +40,7 @@ return [
         'assist' => getenv('ASSIST_SITE_URL') ?: 'https://assist.shivacomputers.nl',
     ],
     'contact' => [
-        'email' => 'shiva@shivacomputers.nl',
+        'email' => 'support@shivacomputers.nl',
         'phone' => '+31 6 28405019',
         'address' => 'Fagotstraat 74, 1312 LC Almere',
         'kvk' => '74760378',

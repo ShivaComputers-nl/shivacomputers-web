@@ -44,6 +44,24 @@ final class HomepageArchitectureTest extends TestCase
         self::assertStringContainsString('class="button button--primary" href="/' . $language . '/contact">' . $cta, $body);
     }
 
+    #[DataProvider('languages')]
+    public function testHeroShowsTheSameContactDetailsAsTheContactPage(string $language): void
+    {
+        $details = $this->contactDetails($this->get('/' . $language)->body);
+
+        self::assertSame($this->contactDetails($this->get('/' . $language . '/contact')->body), $details);
+        self::assertStringContainsString('href="mailto:support@shivacomputers.nl"', $details);
+        self::assertStringContainsString('href="tel:+31628405019"', $details);
+        self::assertStringContainsString('Fagotstraat 74, 1312 LC Almere', $details);
+        self::assertStringContainsString('74760378', $details);
+    }
+
+    private function contactDetails(string $body): string
+    {
+        self::assertSame(1, preg_match('#<dl class="contact-details">.*?</dl>#s', $body, $match));
+        return $match[0];
+    }
+
     private function supportUrls(string $language): array
     {
         $prefix = '/' . $language;
