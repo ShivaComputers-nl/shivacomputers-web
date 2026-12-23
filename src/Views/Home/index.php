@@ -16,6 +16,10 @@ $services = [
             <p class="lead"><?= e($t->text('home.lead')) ?></p>
             <p><a class="button button--primary" href="<?= e($page->url('/contact')) ?>"><?= e($t->text('cta.button')) ?></a></p>
         </div>
+        <div class="hero-contact">
+            <h2><?= e($t->text('contact.details')) ?></h2>
+            <?= $this->partial('Partials/contact-details', compact('page', 't')) ?>
+        </div>
     </div>
 </section>
 <section class="section section--white">
